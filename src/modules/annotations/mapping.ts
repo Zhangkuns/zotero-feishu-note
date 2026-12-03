@@ -213,11 +213,7 @@ export function mappingNote(item: Zotero.Item): PaperMappingNote | undefined {
   if (!notes.length) return undefined;
   requireValue(notes.length === 1, "存在多条飞书文档映射，请先消除歧义");
   const note = notes[0];
-  const parser = new (Zotero.getMainWindow() as any).DOMParser();
-  const document = parser.parseFromString(
-    note.getNote(),
-    "text/html",
-  ) as Document;
+  const document = new DOMParser().parseFromString(note.getNote(), "text/html");
   const pre = document.querySelectorAll("pre");
   requireValue(pre.length === 1, "飞书文档映射必须包含一个 JSON pre 块");
   const mapping = validateMapping(uniqueJSON(pre[0].textContent || ""));

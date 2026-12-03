@@ -13,6 +13,7 @@ import {
   annotationScopeReason,
 } from "../src/modules/annotations/service";
 import { emptyAnnotationState } from "../src/modules/annotations/store";
+import { noteFragmentNodes } from "../src/modules/zotero/noteFragments";
 import { getPref, setPref } from "../src/utils/prefs";
 
 describe("mapped annotation synchronization", function () {
@@ -540,6 +541,30 @@ describe("mapped annotation synchronization", function () {
     const mapping = mappingNote(item)!;
     assert.isString(mapping.noteKey);
     assert.equal(mapping.documentUrl, "https://my.feishu.cn/docx/Example123");
+  });
+
+  it("parses mapping and note HTML when the main window is closed", async function () {
+    const item = await paper();
+    const sync = plugin.sync.annotations;
+    const originalSyncItem = sync.syncItem;
+    const originalGetMainWindow = Zotero.getMainWindow;
+    let documentUrl: string | undefined;
+    sync.syncItem = async (
+      _item: Zotero.Item,
+      mapping: ReturnType<typeof mappingNote>,
+    ) => {
+      documentUrl = mapping?.documentUrl;
+    };
+    Zotero.getMainWindow = () => null!;
+    try {
+      await plugin.sync.syncItem(item);
+      assert.equal(documentUrl, "https://my.feishu.cn/docx/Example123");
+      const [fragment] = noteFragmentNodes("<p>Background note</p>");
+      assert.equal(fragment.textContent, "Background note");
+    } finally {
+      Zotero.getMainWindow = originalGetMainWindow;
+      sync.syncItem = originalSyncItem;
+    }
   });
 
   it("rejects duplicate mappings rather than choosing one", async function () {
