@@ -2,11 +2,10 @@ export function noteFragmentNodes(
   html: string,
   leadingTitleToOmit = "",
 ): Node[] {
-  const parser = new (Zotero.getMainWindow() as any).DOMParser();
-  const document = parser.parseFromString(
+  const document = new DOMParser().parseFromString(
     `<body>${html}</body>`,
     "text/html",
-  ) as Document;
+  );
   const body = document.body;
   if (!body) return [];
   const root = noteContentRoot(body);
