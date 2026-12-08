@@ -29,6 +29,7 @@ export interface AnnotationDetail {
   annotationKey: string;
   status:
     | "synced"
+    | "imported"
     | "unchanged"
     | "matched"
     | "pending"

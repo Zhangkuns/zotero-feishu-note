@@ -83,6 +83,15 @@ papers / selected collection subtree, debounce (0.5–300 seconds), retries (30�
 periodic reconciliation (60–3600 seconds), relaxed matching, uncommented
 highlights, preview, manual sync, connection checks, and the last 100 results.
 
+Enable **Sync Feishu comments back to Zotero** in the annotation settings to
+import the root text of Feishu selection comments as highlights on their mapped
+HTML or PDF reading attachments. This setting is off by default and follows
+annotation sync mode and scope. Zotero uses the same annotation key on each
+machine for the same Feishu comment. A later edit to the root comment updates the
+existing highlight unless its text, comment, or location was edited locally.
+The import requires an actual text selection that matches exactly once after
+normalizing whitespace. Preview shows which annotations would be written.
+
 ## Limitations
 
 - Only My Library and mainland Feishu are currently supported.
@@ -92,7 +101,9 @@ highlights, preview, manual sync, connection checks, and the last 100 results.
   Mapped-paper annotation mode reads highlights / underlines directly.
 - In original export mode, Feishu edits may be replaced by synchronization.
   Mapped-paper mode preserves the body, styles, images, formulas, and other
-  comments; independently edited comments are reported as conflicts.
+  comments. Reverse sync covers the root text of selection comments only.
+  Replies, deletion, and resolution are outside its scope. Older Markdown
+  mappings need an HTML or PDF reading attachment to receive comments.
 - Original export mappings are local; losing them may create another document.
   Versioned paper mappings travel with Zotero child notes, and comment identity
   is recovered remotely. Each machine authorizes Feishu separately.

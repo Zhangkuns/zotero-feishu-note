@@ -47,7 +47,7 @@ pref-annotation-working = Working…
 pref-annotation-select = Select a paper with a versioned Feishu mapping child note in the Zotero main window first.
 pref-annotation-finished = Finished. See the sync history below.
 pref-history-result = { $time } · { $title } · { $outcome }
-pref-history-counts = Synced { $synced }, unchanged { $unchanged }, matched { $matched }, pending { $pending }, skipped { $skipped }, deleted { $deleted }, preserved/resolved { $resolved }
+pref-history-counts = Synced { $synced }, imported { $imported }, unchanged { $unchanged }, matched { $matched }, pending { $pending }, skipped { $skipped }, deleted { $deleted }, preserved/resolved { $resolved }
 pref-history-open = Open mapped Feishu document
 pref-outcome-preview = Preview (no Feishu writes)
 pref-annotation-state = { $key } · { $status }
@@ -87,3 +87,7 @@ pref-update-available = Version { $version } is available
 pref-update-installing = Downloading and installing update…
 pref-update-installed = Update installed. Restart if Zotero requests it.
 pref-update-error = Update failed: { $error }
+
+pref-import-feishu-comments = Import Feishu comments into Zotero
+pref-import-feishu-comments-help = Save Feishu text selection comments as highlights on mapped reading attachments. The attachment must be downloaded.
+pref-status-imported = Imported into Zotero

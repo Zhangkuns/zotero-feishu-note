@@ -1,8 +1,8 @@
 {
   "name": "zotero-feishu-note",
   "type": "module",
-  "version": "0.8.0-beta.6",
-  "description": "Sync Zotero source annotations and deletions to Feishu paper comments",
+  "version": "0.8.0-beta.7",
+  "description": "Sync annotations between Zotero reading attachments and mapped Feishu documents",
   "config": {
     "addonName": "zotero-feishu-note",
     "addonID": "zotero-feishu-note@zhangkuns.github.io",

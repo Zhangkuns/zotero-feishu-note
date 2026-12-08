@@ -1,3 +1,4 @@
+import { isIncomingAnnotation } from "./annotations/incoming";
 import { mappingNote } from "./annotations/mapping";
 import {
   annotationSettings,
@@ -50,6 +51,7 @@ export class AnnotationObserver {
             if (!changed || changed.deleted) continue;
             let paper: Zotero.Item | undefined;
             if (changed.isAnnotation()) {
+              if (isIncomingAnnotation(changed)) continue;
               const attachment = Zotero.Items.get(changed.parentID as number);
               if (attachment?.parentID)
                 paper = Zotero.Items.get(attachment.parentID);

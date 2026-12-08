@@ -3,12 +3,14 @@ import type { OAuthService } from "../oauthService";
 import type { SyncResult } from "../types";
 import type { AnnotationClient } from "./client";
 import { AnnotationEngine, type AnnotationInput } from "./engine";
+import { importFeishuComments, isIncomingAnnotation } from "./incoming";
 import {
   ZoteroAnnotationDeletions,
   type AnnotationDeletionSource,
 } from "./deletionSource";
 import {
   annotationTargets,
+  documentAttachmentKey,
   mappingNote,
   requireValue,
   type PaperMappingNote,
@@ -29,6 +31,7 @@ export function annotationSettings() {
       Boolean(getPref("enableAnnotationSync")) &&
       Boolean(getPref("autoSyncAnnotations")),
     retry: Boolean(getPref("retryAnnotations")),
+    incoming: Boolean(getPref("importFeishuComments")),
     relaxed: Boolean(getPref("relaxedAnnotationMatching")),
     includeHighlights: Boolean(getPref("syncUncommentedHighlights")),
   };
@@ -134,13 +137,15 @@ export class NativeAnnotationService {
                 attachment && attachment.isAttachment() && !attachment.deleted,
                 "批注来源附件不可用: " + key,
               );
-              for (const a of attachment.getAnnotations(false))
+              for (const a of attachment.getAnnotations(false)) {
+                if (isIncomingAnnotation(a)) continue;
                 annotations.push({
                   key: a.key,
                   type: a.annotationType,
                   text: a.annotationText || "",
                   comment: a.annotationComment || "",
                 });
+              }
             }
             const input: AnnotationInput = {
               itemKey: item.key,
@@ -150,6 +155,17 @@ export class NativeAnnotationService {
               userId: String(Zotero.Users.getCurrentUserID() || "local"),
               annotations,
             };
+            const canWrite = () => {
+              if (!this.alive || annotationScopeReason(item)) return false;
+              const current = mappingNote(item);
+              requireValue(
+                current?.noteKey === verified.noteKey &&
+                  JSON.stringify(current.mapping) ===
+                    JSON.stringify(verified.mapping),
+                "飞书文档映射已变化，请重试",
+              );
+              return true;
+            };
             const targetDetails = await new AnnotationEngine(
               this.client,
               this.store,
@@ -157,17 +173,59 @@ export class NativeAnnotationService {
               dryRun,
               relaxed: settings.relaxed,
               includeHighlights: settings.includeHighlights,
-              canWrite: () => {
-                if (!this.alive || annotationScopeReason(item)) return false;
-                const current = mappingNote(item);
-                requireValue(
-                  current?.noteKey === verified.noteKey &&
-                    JSON.stringify(current.mapping) ===
-                      JSON.stringify(verified.mapping),
-                  "飞书文档映射已变化，请重试",
-                );
-                return true;
-              },
+              canWrite,
+              ...(settings.incoming
+                ? {
+                    afterSync: async (blocks, cards) => {
+                      const document = verified.mapping.documents[target.mode]!;
+                      const attachment = Zotero.Items.getByLibraryAndKey(
+                        item.libraryID,
+                        documentAttachmentKey(document),
+                      );
+                      requireValue(
+                        attachment && !attachment.deleted,
+                        "阅读附件不可用",
+                      );
+                      const prefix = `${item.key}:${document.document_id}:`;
+                      const outgoingIds = new Set<string>();
+                      for (const [identity, record] of Object.entries(
+                        state.records,
+                      )) {
+                        if (identity.startsWith(prefix) && record.commentId)
+                          outgoingIds.add(record.commentId);
+                      }
+                      return importFeishuComments(
+                        this.client,
+                        document,
+                        blocks,
+                        cards,
+                        attachment,
+                        outgoingIds,
+                        dryRun,
+                        () =>
+                          Boolean(getPref("importFeishuComments")) &&
+                          canWrite(),
+                        async (key) => {
+                          const local = Zotero.Sync.Data.Local as any;
+                          if (
+                            await local.getDateDeleted(
+                              "item",
+                              item.libraryID,
+                              key,
+                            )
+                          )
+                            return true;
+                          return (
+                            Boolean(
+                              Zotero.Users.getCurrentUserID() &&
+                              (await local.getAPIKey()),
+                            ) && this.deletions.isDeleted(key)
+                          );
+                        },
+                      );
+                    },
+                  }
+                : {}),
               ...(getPref("syncDeletedAnnotations")
                 ? {
                     confirmDeleted: (key: string, fresh?: boolean) =>
@@ -214,7 +272,9 @@ export class NativeAnnotationService {
         result.outcome = result.errors.length
           ? "partial"
           : details.some((d) =>
-                ["synced", "deleted", "resolved"].includes(d.status),
+                ["synced", "deleted", "resolved", "imported"].includes(
+                  d.status,
+                ),
               )
             ? "updated"
             : "unchanged";

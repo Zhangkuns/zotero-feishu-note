@@ -14,6 +14,7 @@ declare namespace _ZoteroTypes {
       "enableAnnotationSync": boolean;
       "autoSyncAnnotations": boolean;
       "syncDeletedAnnotations": boolean;
+      "importFeishuComments": boolean;
       "annotationScope": string;
       "annotationCollectionKey": string;
       "annotationDelaySeconds": string;

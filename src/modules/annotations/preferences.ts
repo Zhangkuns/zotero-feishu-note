@@ -64,6 +64,7 @@ export async function registerAnnotationPreferences(
     for (const id of [
       "auto-annotations",
       "delete-annotations",
+      "import-feishu-comments",
       "annotation-scope",
       "relaxed-matching",
       "include-highlights",
@@ -98,6 +99,7 @@ export async function registerAnnotationPreferences(
   const bools = [
     ["enable-annotations", "enableAnnotationSync"],
     ["delete-annotations", "syncDeletedAnnotations"],
+    ["import-feishu-comments", "importFeishuComments"],
     ["retry-annotations", "retryAnnotations"],
     ["relaxed-matching", "relaxedAnnotationMatching"],
     ["include-highlights", "syncUncommentedHighlights"],
@@ -108,7 +110,13 @@ export async function registerAnnotationPreferences(
     input.addEventListener("change", () => {
       setPref(pref, input.checked);
       updateControls();
-      if (pref === "enableAnnotationSync" || pref === "syncDeletedAnnotations")
+      if (
+        [
+          "enableAnnotationSync",
+          "syncDeletedAnnotations",
+          "importFeishuComments",
+        ].includes(pref)
+      )
         addon.sync.annotations.requestDiscovery();
     });
   }
@@ -243,6 +251,7 @@ async function renderHistory(doc: Document): Promise<void> {
       const counts = Object.fromEntries(
         [
           "synced",
+          "imported",
           "unchanged",
           "matched",
           "pending",

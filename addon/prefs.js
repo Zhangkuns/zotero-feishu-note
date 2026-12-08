@@ -5,6 +5,7 @@ pref("autoUpdatePlugin", true);
 pref("enableAnnotationSync", true);
 pref("autoSyncAnnotations", true);
 pref("syncDeletedAnnotations", true);
+pref("importFeishuComments", false);
 pref("annotationScope", "all");
 pref("annotationCollectionKey", "");
 pref("annotationDelaySeconds", "1.5");

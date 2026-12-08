@@ -47,7 +47,7 @@ pref-annotation-working = 正在处理…
 pref-annotation-select = 请先在 Zotero 主窗口选中带“飞书文档映射”的文献。
 pref-annotation-finished = 操作完成，请查看下方同步记录。
 pref-history-result = { $time } · { $title } · { $outcome }
-pref-history-counts = 完成 { $synced }，无需更新 { $unchanged }，匹配 { $matched }，待处理 { $pending }，跳过 { $skipped }，删除 { $deleted }，保留并解决 { $resolved }
+pref-history-counts = 完成 { $synced }，回写 { $imported }，无需更新 { $unchanged }，匹配 { $matched }，待处理 { $pending }，跳过 { $skipped }，删除 { $deleted }，保留并解决 { $resolved }
 pref-history-open = 打开对应飞书文档
 pref-outcome-preview = 预览（未写入飞书）
 pref-annotation-state = { $key } · { $status }
@@ -87,3 +87,7 @@ pref-update-available = 发现新版本 { $version }
 pref-update-installing = 正在下载并安装更新…
 pref-update-installed = 更新已安装。如 Zotero 提示需要重启，请重启后使用。
 pref-update-error = 更新失败：{ $error }
+
+pref-import-feishu-comments = 将飞书评论同步回 Zotero
+pref-import-feishu-comments-help = 将飞书选区评论保存为对应阅读附件的高亮批注。请先下载附件。
+pref-status-imported = 已回写 Zotero

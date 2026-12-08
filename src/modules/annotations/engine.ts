@@ -19,6 +19,7 @@ import {
   textContainer,
   withRange,
   type TextMatch,
+  type NativeBlock,
 } from "./ranges";
 import type {
   AnnotationDetail,
@@ -47,6 +48,10 @@ export interface AnnotationOptions {
   confirmDeleted?: (key: string, fresh?: boolean) => Promise<boolean>;
   canDelete?: () => void;
   canReconcileDeletions?: () => boolean;
+  afterSync?: (
+    blocks: NativeBlock[],
+    cards: any[],
+  ) => Promise<AnnotationDetail[]>;
 }
 export class AnnotationEngine {
   constructor(
@@ -114,6 +119,20 @@ export class AnnotationEngine {
         result.error = error instanceof Error ? error.message : String(error);
       }
       results.push(result);
+    }
+    if (options.afterSync) {
+      try {
+        // Reuse the initial list when deletions already fetched it. Any
+        // newly exported comments are excluded through the persisted IDs.
+        cards ||= await this.client.comments(input.documentId);
+        results.push(...(await options.afterSync(blocks, cards)));
+      } catch (error) {
+        results.push({
+          annotationKey: "Feishu → Zotero",
+          status: "pending",
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
     }
     return results;
   }

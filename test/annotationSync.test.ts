@@ -7,6 +7,7 @@ import {
   uniqueJSON,
   TITLES,
 } from "../src/modules/annotations/mapping";
+import { isIncomingAnnotation } from "../src/modules/annotations/incoming";
 import { SyncService } from "../src/modules/syncService";
 import {
   NativeAnnotationService,
@@ -54,6 +55,7 @@ describe("mapped annotation synchronization", function () {
 
   afterEach(async function () {
     setPref("autoSyncAnnotations", false);
+    setPref("importFeishuComments", false);
     setPref("enableAnnotationSync", true);
     setPref("annotationScope", "all");
     setPref("annotationCollectionKey", "");
@@ -274,6 +276,197 @@ describe("mapped annotation synchronization", function () {
       if (temporary.exists()) temporary.remove(false);
     }
   });
+
+  for (const kind of ["html", "pdf"] as const) {
+    it(`imports Feishu selections into the mapped ${kind} reader without exporting them`, async function () {
+      const { item, data, save } =
+        kind === "html" ? await htmlPaper() : await pdfPaper();
+      const name =
+        kind === "html" ? "html_attachment_key" : "pdf_attachment_key";
+      const document = data.documents["english-original"];
+      document.document_id = "Comment" + item.key;
+      document.url = "https://my.feishu.cn/docx/" + document.document_id;
+      const temp = Zotero.getTempDirectory();
+      temp.append(`zfs-comment-${Zotero.Utilities.randomString()}.${kind}`);
+      const quote = "Unique selected words.";
+      const pdfOperators = `BT /F1 14 Tf 50 700 Td (Before ${quote} After.) Tj ET`;
+      const objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+        `<< /Length ${pdfOperators.length} >>\nstream\n${pdfOperators}\nendstream`,
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+      ];
+      let pdf = "%PDF-1.4\n";
+      const offsets = objects.map((object, i) => {
+        const offset = pdf.length;
+        pdf += `${i + 1} 0 obj\n${object}\nendobj\n`;
+        return offset;
+      });
+      const xref = pdf.length;
+      pdf += `xref\n0 6\n0000000000 65535 f \n${offsets.map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+      let attachment: Zotero.Item;
+      try {
+        await Zotero.File.putContentsAsync(
+          temp,
+          kind === "html"
+            ? "<!doctype html><meta charset=utf-8><p>Before Unique <b>selected</b> words. After.</p>"
+            : pdf,
+        );
+        attachment = await Zotero.Attachments.importFromFile({
+          file: temp.path,
+          parentItemID: item.id,
+        });
+        created.push(attachment);
+      } finally {
+        if (temp.exists()) temp.remove(false);
+      }
+      attachment.setField("title", "英文全文");
+      await attachment.saveTx();
+      document[name] = attachment.key;
+      await save();
+      const mapping = mappingNote(item)!;
+      const block = (id: string, content: string) => ({
+        block_id: id,
+        text: {
+          elements: [
+            {
+              text_run: {
+                content,
+                text_element_style: { comment_ids: ["feishu-1", "exported"] },
+              },
+            },
+          ],
+        },
+      });
+      const card = (id: string, elements: any[]) => ({
+        comment_id: id,
+        reply_list: { replies: [{ content: { elements } }] },
+      });
+      let comment = "飞书选区评论";
+      let duplicate = false;
+      const client = {
+        snapshot: async (id: string) => ({
+          blocks:
+            id === document.document_id
+              ? [
+                  block("one", quote),
+                  ...(duplicate ? [block("two", quote)] : []),
+                ]
+              : [],
+        }),
+        comments: async (id: string) =>
+          id === document.document_id
+            ? [
+                card("feishu-1", [{ text_run: { text: comment } }]),
+                card("exported", [
+                  {
+                    text_run: {
+                      text: "Exported\n[Zotero Feishu Sync] https://www.zotero.org/users/1/items/ABCDEFGH#zfs=abc\n",
+                    },
+                  },
+                ]),
+              ]
+            : [],
+        create: async () => {
+          throw new Error("imported annotation was exported");
+        },
+      };
+      let state = emptyAnnotationState();
+      const service = () =>
+        new NativeAnnotationService(
+          {
+            isAuthorized: () => true,
+            missingAnnotationScopes: () => [],
+          } as any,
+          client as any,
+          { load: async () => state, save: async () => undefined },
+        );
+      assert.equal(
+        (await service().syncItem(item, mapping)).outcome,
+        "unchanged",
+      );
+      setPref("importFeishuComments", true);
+      assert.isEmpty((await service().syncItem(item, mapping, true)).errors);
+      assert.isEmpty(attachment.getAnnotations());
+      assert.equal(
+        state.history[0].details[0]?.status,
+        "matched",
+        JSON.stringify(state.history[0]),
+      );
+      duplicate = true;
+      assert.include(
+        (await service().syncItem(item, mapping)).errors.join(" "),
+        "单一选区",
+      );
+      assert.isEmpty(attachment.getAnnotations());
+      duplicate = false;
+      const result = await service().syncItem(item, mapping);
+      assert.isEmpty(result.errors, result.errors.join("\n"));
+      assert.equal(result.outcome, "updated");
+      const [saved] = attachment.getAnnotations();
+      assert.isTrue(isIncomingAnnotation(saved));
+      assert.isFalse(saved.annotationIsExternal);
+      assert.equal(saved.annotationText, quote);
+      assert.equal(saved.annotationComment, comment);
+      assert.match(JSON.stringify(saved.toJSON()), /zfs-import=/);
+      const position = JSON.parse(saved.annotationPosition);
+      if (kind === "html") {
+        const reader = (await Zotero.Reader.open(attachment.id)) as any;
+        try {
+          await reader._initPromise;
+          const view = reader._internalReader._primaryView;
+          await view.initializedPromise;
+          const readerPosition = Components.utils.cloneInto(
+            position,
+            reader._iframeWindow,
+          );
+          assert.equal(
+            view.toDisplayedRange(readerPosition)?.toString(),
+            quote,
+          );
+        } finally {
+          reader.close();
+        }
+      } else {
+        assert.equal(position.pageIndex, 0);
+        assert.lengthOf(position.rects, 1);
+        assert.isAbove(position.rects[0][0], 75);
+        assert.isBelow(position.rects[0][0], 110);
+        assert.isAbove(position.rects[0][1], 690);
+      }
+      state = emptyAnnotationState();
+      assert.equal(
+        (await service().syncItem(item, mapping)).outcome,
+        "unchanged",
+      );
+      assert.deepEqual(
+        attachment.getAnnotations().map((a) => a.key),
+        [saved.key],
+      );
+      comment = "飞书改过";
+      assert.equal(
+        (await service().syncItem(item, mapping)).outcome,
+        "updated",
+      );
+      assert.equal(saved.annotationComment, comment);
+      saved.annotationComment = "本地改过";
+      await saved.saveTx();
+      comment = "另一条飞书编辑";
+      assert.include(
+        (await service().syncItem(item, mapping)).errors.join(" "),
+        "保留本地修改",
+      );
+      assert.equal(saved.annotationComment, "本地改过");
+      saved.deleted = true;
+      await saved.saveTx();
+      assert.equal(
+        (await service().syncItem(item, mapping)).outcome,
+        "unchanged",
+      );
+      assert.isEmpty(attachment.getAnnotations(false));
+    });
+  }
 
   it("routes v3 HTML reading attachments to their exact documents and preserves original routing", async function () {
     const { item, data } = await htmlPaper();
@@ -763,6 +956,8 @@ describe("mapped annotation synchronization", function () {
   it("discovers deleted sources after delete and native sync-finish notifications", async function () {
     const item = await paper(),
       highlight = await annotation(item, "text/html");
+    plugin.annotations.unregister();
+    plugin.annotations.register();
     const service = plugin.sync.annotations;
     const original = service.retryPending;
     let calls = 0;

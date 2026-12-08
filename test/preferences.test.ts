@@ -56,6 +56,7 @@ describe("preferences", function () {
         "auto-annotations",
         "enable-annotations",
         "delete-annotations",
+        "import-feishu-comments",
         "annotation-scope",
         "annotation-collection",
         "annotation-delay",

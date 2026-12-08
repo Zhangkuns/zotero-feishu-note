@@ -1,9 +1,6 @@
 export async function hashValue(value: unknown): Promise<string> {
-  const win = Zotero.getMainWindow() as any;
-  const bytes = new win.TextEncoder().encode(stableStringify(value));
-  const digest = new Uint8Array(
-    await win.crypto.subtle.digest("SHA-256", bytes),
-  );
+  const bytes = new TextEncoder().encode(stableStringify(value));
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
   return Array.from(digest)
     .map((byte) => byte.toString(16).padStart(2, "0"))
     .join("");
