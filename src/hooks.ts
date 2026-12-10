@@ -3,6 +3,8 @@ import { registerPrefsScripts } from "./modules/preferenceScript";
 import { registerMenus, unregisterMenus } from "./modules/menu";
 import { migrateLegacyState } from "./modules/pluginUpdates";
 
+import { migrateIncomingAnnotationRelations } from "./modules/annotations/incoming";
+
 const preferencePaneID = "zotero-feishu-note-preferences";
 
 function unregisterPreferencePane(): void {
@@ -33,6 +35,9 @@ async function onStartup() {
 
   initLocale();
   await migrateLegacyState();
+  await migrateIncomingAnnotationRelations().catch((error) =>
+    Zotero.logError(error),
+  );
   unregisterPreferencePane();
   addon.data.preferencePaneID = await Zotero.PreferencePanes.register({
     id: preferencePaneID,

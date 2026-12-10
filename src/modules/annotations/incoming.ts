@@ -14,14 +14,81 @@ const relation = "dc:relation" satisfies _ZoteroTypes.RelationsPredicate;
 const provenancePattern =
   /^https:\/\/my\.feishu\.cn\/docx\/[A-Za-z0-9]+\?zotero-feishu-note=[A-Za-z0-9_-]+#zfs-import=[a-f0-9]{64}$/;
 
-function incomingRelation(item: Zotero.Item) {
+const provenanceField = "zoteroFeishuNoteSource";
+
+function legacyRelations(item: Zotero.Item) {
   return item
     .getRelationsByPredicate(relation)
-    .find((url) => provenancePattern.test(url));
+    .filter((url) => provenancePattern.test(url));
+}
+
+function annotationPosition(item: Zotero.Item): Record<string, unknown> {
+  const position = JSON.parse(item.annotationPosition);
+  requireValue(
+    position && typeof position === "object" && !Array.isArray(position),
+    "Zotero 批注选区格式无效",
+  );
+  return position;
+}
+
+function incomingSource(item: Zotero.Item) {
+  const legacy = legacyRelations(item)[0];
+  try {
+    const source = annotationPosition(item)[provenanceField];
+    if (typeof source === "string" && provenancePattern.test(source))
+      return source;
+  } catch {
+    // An unreadable position must not hide a legacy source from outgoing sync.
+  }
+  return legacy;
+}
+
+function positionWithSource(position: object, source: string) {
+  // Zotero sync treats annotationPosition as a string, and the reader uses
+  // only the geometry or selector fields inside it.
+  const serialized = JSON.stringify({ ...position, [provenanceField]: source });
+  requireValue(
+    new TextEncoder().encode(serialized).length <= 65000,
+    "Zotero 批注选区超过大小限制",
+  );
+  return serialized;
 }
 
 export function isIncomingAnnotation(item: Zotero.Item): boolean {
-  return Boolean(incomingRelation(item));
+  return Boolean(incomingSource(item));
+}
+
+export async function migrateIncomingAnnotationRelations(): Promise<void> {
+  // Include trashed annotations too: Zotero uploads their deleted status.
+  const ids: number[] = await Zotero.DB.columnQueryAsync(
+    `SELECT DISTINCT R.itemID FROM itemRelations R
+     JOIN relationPredicates P USING (predicateID)
+     JOIN itemAnnotations A USING (itemID)
+     JOIN items I USING (itemID)
+     WHERE P.predicate = ? AND I.libraryID = ? AND R.object GLOB ?`,
+    [
+      relation,
+      Zotero.Libraries.userLibraryID,
+      "https://my.feishu.cn/docx/*?zotero-feishu-note=*#zfs-import=*",
+    ],
+  );
+  for (const item of await Zotero.Items.getAsync(ids)) {
+    const legacy = legacyRelations(item);
+    const source = incomingSource(item);
+    if (!legacy.length || !source) continue;
+    try {
+      item.annotationPosition = positionWithSource(
+        annotationPosition(item),
+        source,
+      );
+      for (const url of legacy) item.removeRelation(relation, url);
+      await item.saveTx({ skipSelect: true });
+    } catch (error) {
+      Zotero.logError(
+        error instanceof Error ? error : new Error(String(error)),
+      );
+    }
+  }
 }
 
 function selectedText(blocks: NativeBlock[], id: string): string {
@@ -197,7 +264,7 @@ export async function importFeishuComments(
       const key = await importedKey(source);
       const existing =
         Zotero.Items.getByLibraryAndKey(attachment.libraryID, key) || undefined;
-      const previous = existing?.isAnnotation() && incomingRelation(existing);
+      const previous = existing?.isAnnotation() && incomingSource(existing);
       requireValue(
         !existing ||
           (previous &&
@@ -215,10 +282,12 @@ export async function importFeishuComments(
         detail.status = "unchanged";
       } else {
         if (existing) {
+          const position = annotationPosition(existing);
+          delete position[provenanceField];
           const current = await anchorHash(
             existing.annotationText,
             existing.annotationComment,
-            JSON.parse(existing.annotationPosition),
+            position,
           );
           requireValue(
             previous === source + current,
@@ -228,6 +297,10 @@ export async function importFeishuComments(
         if (dryRun) detail.status = "matched";
         else {
           requireValue(canWrite(), "飞书评论回写已停用或映射已变化");
+          const position = positionWithSource(
+            anchor.position,
+            source + checksum,
+          );
           const annotation = existing || new Zotero.Item("annotation");
           if (!existing) {
             annotation.libraryID = attachment.libraryID;
@@ -236,7 +309,10 @@ export async function importFeishuComments(
             annotation.parentID = attachment.id;
             annotation.annotationType = "highlight";
             annotation.annotationColor = "#2ea8e5";
-          } else if (previous) annotation.removeRelation(relation, previous);
+          } else {
+            for (const url of legacyRelations(annotation))
+              annotation.removeRelation(relation, url);
+          }
           annotation.annotationText = anchor.text;
           annotation.annotationComment = comment;
           annotation.annotationPageLabel = anchor.pageLabel;
@@ -244,8 +320,7 @@ export async function importFeishuComments(
           (
             annotation as unknown as { annotationSortIndex: string }
           ).annotationSortIndex = anchor.sortIndex;
-          annotation.annotationPosition = JSON.stringify(anchor.position);
-          annotation.addRelation(relation, source + checksum);
+          annotation.annotationPosition = position;
           await annotation.saveTx({ skipSelect: true });
           detail.status = "imported";
         }

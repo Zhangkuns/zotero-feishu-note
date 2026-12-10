@@ -62,8 +62,8 @@ const notes = resolve(root, ".scaffold/build/release-notes.md");
 await writeFile(
   notes,
   `zotero-feishu-note ${pkg.version}\n\n` +
-    "- Fix background sync when the Zotero main window is closed.\n" +
-    "- Parse Feishu mappings and Zotero note HTML with Zotero's built-in parser.\n",
+    "- Fix Zotero library sync rejecting annotations imported from Feishu.\n" +
+    "- Migrate existing Feishu import metadata while preserving annotation text and anchors.\n",
 );
 console.log(
   JSON.stringify({ repo, tag, pluginId: pkg.config.addonID, channel, digest }),

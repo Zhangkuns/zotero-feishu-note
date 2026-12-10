@@ -7,7 +7,10 @@ import {
   uniqueJSON,
   TITLES,
 } from "../src/modules/annotations/mapping";
-import { isIncomingAnnotation } from "../src/modules/annotations/incoming";
+import {
+  isIncomingAnnotation,
+  migrateIncomingAnnotationRelations,
+} from "../src/modules/annotations/incoming";
 import { SyncService } from "../src/modules/syncService";
 import {
   NativeAnnotationService,
@@ -409,8 +412,33 @@ describe("mapped annotation synchronization", function () {
       assert.isFalse(saved.annotationIsExternal);
       assert.equal(saved.annotationText, quote);
       assert.equal(saved.annotationComment, comment);
-      assert.match(JSON.stringify(saved.toJSON()), /zfs-import=/);
-      const position = JSON.parse(saved.annotationPosition);
+      const exported = saved.toJSON();
+      assert.isEmpty(saved.getRelationsByPredicate("dc:relation"));
+      const position = JSON.parse(exported.annotationPosition!);
+      const source = position.zoteroFeishuNoteSource;
+      assert.match(source, /#zfs-import=[a-f0-9]{64}$/);
+      const downloaded = new Zotero.Item("annotation");
+      downloaded.libraryID = attachment.libraryID;
+      downloaded.fromJSON(JSON.parse(JSON.stringify(exported)));
+      assert.isTrue(isIncomingAnnotation(downloaded));
+
+      // Simulate beta.7 data with a locally edited comment and another relation.
+      const other = "http://zotero.org/users/1/items/ABCDEFGH";
+      const geometry = { ...position };
+      delete geometry.zoteroFeishuNoteSource;
+      saved.annotationPosition = JSON.stringify(geometry);
+      saved.addRelation("dc:relation", source);
+      saved.addRelation("dc:relation", other);
+      saved.annotationComment = "Edited before upgrade";
+      await saved.saveTx();
+      await migrateIncomingAnnotationRelations();
+      await migrateIncomingAnnotationRelations();
+      assert.deepEqual(saved.getRelationsByPredicate("dc:relation"), [other]);
+      assert.deepEqual(JSON.parse(saved.annotationPosition), position);
+      assert.equal(saved.annotationComment, "Edited before upgrade");
+      assert.isTrue(isIncomingAnnotation(saved));
+      saved.annotationComment = comment;
+      await saved.saveTx();
       if (kind === "html") {
         const reader = (await Zotero.Reader.open(attachment.id)) as any;
         try {
