@@ -72,11 +72,14 @@ export async function migrateIncomingAnnotationRelations(): Promise<void> {
       "https://my.feishu.cn/docx/*?zotero-feishu-note=*#zfs-import=*",
     ],
   );
-  for (const item of await Zotero.Items.getAsync(ids)) {
-    const legacy = legacyRelations(item);
-    const source = incomingSource(item);
-    if (!legacy.length || !source) continue;
+  const items = await Zotero.Items.getAsync(ids);
+  // Zotero defers loading saved positions until a reader needs them.
+  await Zotero.Items.loadDataTypes(items, ["relations", "annotationDeferred"]);
+  for (const item of items) {
     try {
+      const legacy = legacyRelations(item);
+      if (!legacy.length) continue;
+      const source = incomingSource(item)!;
       item.annotationPosition = positionWithSource(
         annotationPosition(item),
         source,
@@ -264,6 +267,12 @@ export async function importFeishuComments(
       const key = await importedKey(source);
       const existing =
         Zotero.Items.getByLibraryAndKey(attachment.libraryID, key) || undefined;
+      if (existing?.isAnnotation()) {
+        await Zotero.Items.loadDataTypes(
+          [existing],
+          ["relations", "annotationDeferred"],
+        );
+      }
       const previous = existing?.isAnnotation() && incomingSource(existing);
       requireValue(
         !existing ||

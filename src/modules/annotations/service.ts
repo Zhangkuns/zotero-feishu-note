@@ -137,7 +137,12 @@ export class NativeAnnotationService {
                 attachment && attachment.isAttachment() && !attachment.deleted,
                 "批注来源附件不可用: " + key,
               );
-              for (const a of attachment.getAnnotations(false)) {
+              const attachedAnnotations = attachment.getAnnotations(false);
+              await Zotero.Items.loadDataTypes(attachedAnnotations, [
+                "relations",
+                "annotationDeferred",
+              ]);
+              for (const a of attachedAnnotations) {
                 if (isIncomingAnnotation(a)) continue;
                 annotations.push({
                   key: a.key,
