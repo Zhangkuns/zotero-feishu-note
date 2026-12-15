@@ -62,9 +62,8 @@ const notes = resolve(root, ".scaffold/build/release-notes.md");
 await writeFile(
   notes,
   `zotero-feishu-note ${pkg.version}\n\n` +
-    "- Support pasting images directly into Zotero annotation comments (popup and sidebar) with inline preview, lightbox zoom, and WebDAV attachment sync.\n" +
-    "- Upload Zotero annotation images to Feishu Drive and attach clickable Feishu file links in synced comments.\n" +
-    "- Import images from Feishu document comments (extra.image_list) into Zotero annotations for inline display.\n",
+    "- Fix cross-realm DOM target check and popup annotation ID lookup when pasting images into Zotero reader annotation popups.\n" +
+    "- Safely copy clipboard image buffers across Zotero iframe realms.\n",
 );
 console.log(
   JSON.stringify({ repo, tag, pluginId: pkg.config.addonID, channel, digest }),

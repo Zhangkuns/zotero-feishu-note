@@ -211,8 +211,7 @@ export class AnnotationImageReader {
 
     doc.addEventListener("paste", binding.onPaste, true);
     win.addEventListener("unload", binding.onUnload, { once: true });
-    const root = doc.getElementById("reader-ui") || doc.body;
-    binding.observer.observe(root, { childList: true, subtree: true });
+    binding.observer.observe(doc.body, { childList: true, subtree: true });
 
     this.bindings.set(win, binding);
     this.scheduleRender(binding);
@@ -281,17 +280,28 @@ export class AnnotationImageReader {
   }
 
   private popupAnnotationKey(reader: any): string | undefined {
-    const state = reader?._internalReader?._state;
-    const popupId = state?.annotationPopup?.annotation?.id;
-    if (typeof popupId === "string" && popupId) return popupId;
+    const internal = reader?._internalReader;
+    const state = internal?._state;
+    const primaryPopupId = state?.primaryViewAnnotationPopup?.annotation?.id;
+    if (typeof primaryPopupId === "string" && primaryPopupId) {
+      return primaryPopupId;
+    }
+    const secondaryPopupId =
+      state?.secondaryViewAnnotationPopup?.annotation?.id;
+    if (typeof secondaryPopupId === "string" && secondaryPopupId) {
+      return secondaryPopupId;
+    }
     const selected = state?.selectedAnnotationIDs;
     if (Array.isArray(selected) && selected.length === 1) {
       return String(selected[0]);
     }
-    const primarySelected =
-      reader?._internalReader?._primaryView?._selectedAnnotationIDs;
+    const primarySelected = internal?._primaryView?._selectedAnnotationIDs;
     if (Array.isArray(primarySelected) && primarySelected.length === 1) {
       return String(primarySelected[0]);
+    }
+    const secondarySelected = internal?._secondaryView?._selectedAnnotationIDs;
+    if (Array.isArray(secondarySelected) && secondarySelected.length === 1) {
+      return String(secondarySelected[0]);
     }
     return undefined;
   }
@@ -306,7 +316,11 @@ export class AnnotationImageReader {
     event: ClipboardEvent,
   ): Promise<void> {
     if (!this.alive || binding.pasting) return;
-    const target = event.target instanceof Element ? event.target : null;
+    const rawTarget = event.target as Node | null;
+    const target: Element | null =
+      rawTarget && rawTarget.nodeType === 1
+        ? (rawTarget as Element)
+        : rawTarget?.parentElement || null;
     if (!target || !target.closest(".comment")) return;
 
     const imageFile = extractClipboardImage(event.clipboardData);
@@ -329,7 +343,8 @@ export class AnnotationImageReader {
         return;
       }
       const buffer = await imageFile.arrayBuffer();
-      const bytes = new Uint8Array(buffer);
+      const winUint8 = (binding.win as any).Uint8Array || Uint8Array;
+      const bytes = Uint8Array.from(new winUint8(buffer) as Uint8Array);
       if (!bytes.byteLength) return;
       await attachAnnotationImage(
         annotation,
@@ -338,7 +353,9 @@ export class AnnotationImageReader {
       );
       this.scheduleRender(binding);
     } catch (error) {
-      ztoolkit.log("Failed to paste image into annotation", error);
+      Zotero.logError(
+        error instanceof Error ? error : new Error(String(error)),
+      );
     } finally {
       binding.pasting = false;
     }
@@ -539,17 +556,21 @@ function extractClipboardImage(
   clipboard: DataTransfer | null,
 ): File | undefined {
   if (!clipboard) return undefined;
-  if (clipboard.items) {
-    for (const item of Array.from(clipboard.items)) {
-      if (item.kind === "file" && item.type.startsWith("image/")) {
+  const items = clipboard.items;
+  if (items) {
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (item && item.kind === "file" && item.type.startsWith("image/")) {
         const file = item.getAsFile();
         if (file) return file;
       }
     }
   }
-  if (clipboard.files) {
-    for (const file of Array.from(clipboard.files)) {
-      if (file.type.startsWith("image/")) return file;
+  const files = clipboard.files;
+  if (files) {
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      if (file && file.type.startsWith("image/")) return file;
     }
   }
   return undefined;
