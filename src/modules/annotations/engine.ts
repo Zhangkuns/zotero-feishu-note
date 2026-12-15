@@ -6,6 +6,7 @@ import {
   commentText,
   createElements,
   hiddenSourceMarker,
+  replyImageLinks,
   replyText,
   sourceMarker,
 } from "./client";
@@ -31,6 +32,7 @@ export interface SourceAnnotation {
   type: string;
   text: string;
   comment: string;
+  imageLinks?: string[];
 }
 export interface AnnotationInput {
   itemKey: string;
@@ -93,7 +95,9 @@ export class AnnotationEngine {
       try {
         if (
           !["highlight", "underline"].includes(a.type) ||
-          (!options.includeHighlights && !a.comment.trim())
+          (!options.includeHighlights &&
+            !a.comment.trim() &&
+            !(a.imageLinks && a.imageLinks.length))
         ) {
           result.status = "skipped";
           results.push(result);
@@ -153,6 +157,7 @@ export class AnnotationEngine {
     check();
     const doc = input.documentId;
     const identity = [input.itemKey, doc, a.key].join(":");
+    const links = a.imageLinks?.filter(Boolean) || [];
     const expected = commentText(a.comment);
     const marker =
       "https://www.zotero.org/users/" +
@@ -160,8 +165,8 @@ export class AnnotationEngine {
       "/items/" +
       a.key +
       "#zfs=" +
-      (await hashValue(expected));
-    createElements(a.comment, marker); // Validate before entering the uncertain-create phase.
+      (await commentDigest(expected, links));
+    createElements(a.comment, marker, links); // Validate before entering the uncertain-create phase.
     let record = state.records[identity];
     let recovered = false,
       created = false;
@@ -305,6 +310,7 @@ export class AnnotationEngine {
             m.blockId,
             a.comment,
             marker,
+            links,
           );
         } catch (error) {
           if (
@@ -344,11 +350,17 @@ export class AnnotationEngine {
       "等待恢复重复评论对应的主评论",
     );
     const current = replyText(root);
+    const currentLinks = replyImageLinks(root);
     const remoteHash = oldMarker.split("#zfs=")[1]?.split("&")[0];
     const trustworthy =
-      current === expected ||
+      (current === expected &&
+        stableJSON(currentLinks) === stableJSON(links)) ||
       current === record.lastComment ||
-      Boolean(remoteHash && remoteHash === (await hashValue(current)));
+      Boolean(
+        remoteHash &&
+        (remoteHash === (await commentDigest(current, currentLinks)) ||
+          remoteHash === (await hashValue(current))),
+      );
     requireValue(
       trustworthy,
       "飞书评论被独立修改或旧版记录不可验证，未覆盖；请先核对这条评论",
@@ -356,6 +368,7 @@ export class AnnotationEngine {
     record.replyId = root.reply_id;
     const edited =
       current !== expected ||
+      stableJSON(currentLinks) !== stableJSON(links) ||
       oldMarker !== marker ||
       hiddenSourceMarker(root) !== marker;
     if (edited) {
@@ -366,6 +379,7 @@ export class AnnotationEngine {
         root.reply_id,
         a.comment,
         marker,
+        links,
       );
     }
     if (oldMarker.includes("&deleted=1")) {
@@ -375,6 +389,7 @@ export class AnnotationEngine {
     const rootAfter = await this.client.rootReply(doc, commentId);
     requireValue(
       replyText(rootAfter) === expected &&
+        stableJSON(replyImageLinks(rootAfter)) === stableJSON(links) &&
         sourceMarker(rootAfter, a.key) === marker,
       "评论正文回读不一致",
     );
@@ -429,6 +444,10 @@ export class AnnotationEngine {
         : "unchanged";
     result.commentId = commentId;
   }
+}
+function commentDigest(expected: string, links: string[]): Promise<string> {
+  if (!links.length) return hashValue(expected);
+  return hashValue(expected + "\0" + links.join("\n"));
 }
 function relationBlock(card: any): string | undefined {
   try {

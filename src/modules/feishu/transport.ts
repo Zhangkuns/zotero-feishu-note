@@ -94,6 +94,48 @@ export class FeishuTransport {
     });
   }
 
+  async downloadBinary(
+    path: string,
+  ): Promise<{ bytes: Uint8Array; mimeType: string }> {
+    return this.retry(async () => {
+      const token = await this.oauth.getAccessToken();
+      const response = await Zotero.HTTP.request("GET", `${API}${path}`, {
+        headers: { Authorization: `Bearer ${token}` },
+        responseType: "arraybuffer",
+        successCodes: false,
+      } as any);
+      const status = Number(response.status || 200);
+      const contentType =
+        (typeof response.getResponseHeader === "function" &&
+          response.getResponseHeader("Content-Type")) ||
+        "application/octet-stream";
+      const raw = response.response;
+      if (status < 200 || status >= 300) {
+        let message = `Feishu download failed (${status})`;
+        let code: number | undefined;
+        if (raw instanceof ArrayBuffer) {
+          try {
+            const parsed = parseJsonObject(
+              JSON.parse(new TextDecoder().decode(new Uint8Array(raw))),
+            );
+            message = stringValue(parsed.msg) || message;
+            code = numericValue(parsed.code);
+          } catch {
+            // Non-JSON error body.
+          }
+        }
+        throw new FeishuError(message, status, code);
+      }
+      if (!(raw instanceof ArrayBuffer)) {
+        throw new FeishuError("Feishu returned an invalid binary response");
+      }
+      return {
+        bytes: new Uint8Array(raw),
+        mimeType: contentType.split(";")[0].trim() || "image/png",
+      };
+    });
+  }
+
   async waitForDocumentWrite(): Promise<void> {
     const turn = this.documentWriteQueue.then(async () => {
       const wait = Math.max(0, this.documentReadyAt - Date.now());

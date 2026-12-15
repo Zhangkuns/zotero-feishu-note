@@ -3,6 +3,12 @@ import type { OAuthService } from "../oauthService";
 import type { SyncResult } from "../types";
 import type { AnnotationClient } from "./client";
 import { AnnotationEngine, type AnnotationInput } from "./engine";
+import {
+  getAnnotationImages,
+  readAnnotationImageBytes,
+  setAnnotationImages,
+  type AnnotationImageRef,
+} from "./images";
 import { importFeishuComments, isIncomingAnnotation } from "./incoming";
 import {
   ZoteroAnnotationDeletions,
@@ -144,11 +150,17 @@ export class NativeAnnotationService {
               ]);
               for (const a of attachedAnnotations) {
                 if (isIncomingAnnotation(a)) continue;
+                const imageLinks = await this.resolveOutgoingImageLinks(
+                  item.libraryID,
+                  a,
+                  dryRun,
+                );
                 annotations.push({
                   key: a.key,
                   type: a.annotationType,
                   text: a.annotationText || "",
                   comment: a.annotationComment || "",
+                  ...(imageLinks.length ? { imageLinks } : {}),
                 });
               }
             }
@@ -382,5 +394,49 @@ export class NativeAnnotationService {
       const result = await addon.sync.syncItem(item);
       if (this.alive) addon.syncStatus.markResult(result);
     }
+  }
+
+  private async resolveOutgoingImageLinks(
+    libraryID: number,
+    annotation: Zotero.Item,
+    dryRun: boolean,
+  ): Promise<string[]> {
+    const images = getAnnotationImages(annotation);
+    if (!images.length) return [];
+    let changed = false;
+    const updated: AnnotationImageRef[] = [];
+    const folderToken = String(getPref("targetFolder") || "");
+    for (const img of images) {
+      if (img.feishuUrl || dryRun || !this.client.uploadImage) {
+        updated.push(img);
+        continue;
+      }
+      const loaded = await readAnnotationImageBytes(
+        libraryID,
+        img.attachmentKey,
+      );
+      if (!loaded) {
+        updated.push(img);
+        continue;
+      }
+      const uploaded = await this.client.uploadImage(
+        loaded.name,
+        loaded.bytes,
+        loaded.mimeType,
+        folderToken,
+      );
+      updated.push({
+        ...img,
+        feishuToken: uploaded.fileToken,
+        feishuUrl: uploaded.url,
+      });
+      changed = true;
+    }
+    if (changed) {
+      await setAnnotationImages(annotation, updated);
+    }
+    return updated
+      .map((img) => img.feishuUrl)
+      .filter((url): url is string => Boolean(url));
   }
 }

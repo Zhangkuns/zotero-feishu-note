@@ -1,5 +1,18 @@
 import { hashValue } from "../../utils/hash";
-import { replyText, sourceIdentity, type AnnotationClient } from "./client";
+import {
+  replyMediaTokens,
+  replyText,
+  sourceIdentity,
+  type AnnotationClient,
+} from "./client";
+import {
+  ANNOTATION_IMAGES_FIELD,
+  extensionForMime,
+  normalizeImageRefs,
+  saveImageAttachment,
+  trashAnnotationImageAttachment,
+  type AnnotationImageRef,
+} from "./images";
 import { requireValue } from "./mapping";
 import { pdfAnchorLookup } from "./pdfAnchor";
 import {
@@ -43,10 +56,23 @@ function incomingSource(item: Zotero.Item) {
   return legacy;
 }
 
-function positionWithSource(position: object, source: string) {
+function positionWithSource(
+  position: object,
+  source: string,
+  images?: AnnotationImageRef[],
+) {
   // Zotero sync treats annotationPosition as a string, and the reader uses
   // only the geometry or selector fields inside it.
-  const serialized = JSON.stringify({ ...position, [provenanceField]: source });
+  const next: Record<string, unknown> = {
+    ...position,
+    [provenanceField]: source,
+  };
+  if (images && images.length) {
+    next[ANNOTATION_IMAGES_FIELD] = images;
+  } else {
+    delete next[ANNOTATION_IMAGES_FIELD];
+  }
+  const serialized = JSON.stringify(next);
   requireValue(
     new TextEncoder().encode(serialized).length <= 65000,
     "Zotero 批注选区超过大小限制",
@@ -225,8 +251,14 @@ async function importedKey(source: string) {
   return key;
 }
 
-function anchorHash(text: string, comment: string, position: object) {
-  return hashValue({ text, comment, position });
+function anchorHash(
+  text: string,
+  comment: string,
+  position: object,
+  mediaTokens: string[] = [],
+) {
+  if (!mediaTokens.length) return hashValue({ text, comment, position });
+  return hashValue({ text, comment, position, mediaTokens });
 }
 
 export async function importFeishuComments(
@@ -262,7 +294,8 @@ export async function importFeishuComments(
         (await client.rootReply(doc.document_id, id));
       if (sourceIdentity(root)) continue;
       const comment = replyText(root).trim();
-      if (!comment) continue;
+      const mediaTokens = replyMediaTokens(root);
+      if (!comment && !mediaTokens.length) continue;
       const source = doc.url + "?zotero-feishu-note=" + id + "#zfs-import=";
       const key = await importedKey(source);
       const existing =
@@ -285,18 +318,32 @@ export async function importFeishuComments(
       const quote = selectedText(blocks, id);
       locate ??= anchorLookup(attachment);
       const anchor = await (await locate)(quote);
-      const checksum = await anchorHash(anchor.text, comment, anchor.position);
+      const checksum = await anchorHash(
+        anchor.text,
+        comment,
+        anchor.position,
+        mediaTokens,
+      );
       detail.selectedText = anchor.text;
       if (previous === source + checksum) {
         detail.status = "unchanged";
       } else {
+        let existingImages: AnnotationImageRef[] = [];
         if (existing) {
           const position = annotationPosition(existing);
+          existingImages = normalizeImageRefs(
+            position[ANNOTATION_IMAGES_FIELD],
+          );
+          const existingMediaTokens = existingImages
+            .map((img) => img.sourceMediaToken)
+            .filter((token): token is string => Boolean(token));
           delete position[provenanceField];
+          delete position[ANNOTATION_IMAGES_FIELD];
           const current = await anchorHash(
             existing.annotationText,
             existing.annotationComment,
             position,
+            existingMediaTokens,
           );
           requireValue(
             previous === source + current,
@@ -306,9 +353,17 @@ export async function importFeishuComments(
         if (dryRun) detail.status = "matched";
         else {
           requireValue(canWrite(), "飞书评论回写已停用或映射已变化");
+          const nextImages = await syncIncomingImages(
+            client,
+            attachment,
+            key,
+            existingImages,
+            mediaTokens,
+          );
           const position = positionWithSource(
             anchor.position,
             source + checksum,
+            nextImages,
           );
           const annotation = existing || new Zotero.Item("annotation");
           if (!existing) {
@@ -340,4 +395,58 @@ export async function importFeishuComments(
     details.push(detail);
   }
   return details;
+}
+
+async function syncIncomingImages(
+  client: AnnotationClient,
+  readingAttachment: Zotero.Item,
+  annotationKey: string,
+  existingImages: AnnotationImageRef[],
+  mediaTokens: string[],
+): Promise<AnnotationImageRef[]> {
+  const localOnly = existingImages.filter((img) => !img.sourceMediaToken);
+  const byToken = new Map<string, AnnotationImageRef>();
+  for (const img of existingImages) {
+    if (img.sourceMediaToken) byToken.set(img.sourceMediaToken, img);
+  }
+  const wanted = new Set(mediaTokens);
+  for (const img of existingImages) {
+    if (img.sourceMediaToken && !wanted.has(img.sourceMediaToken)) {
+      await trashAnnotationImageAttachment(
+        readingAttachment.libraryID,
+        img.attachmentKey,
+      );
+    }
+  }
+  const parentItem =
+    (readingAttachment.parentID
+      ? Zotero.Items.get(readingAttachment.parentID)
+      : undefined) || readingAttachment;
+  const imported: AnnotationImageRef[] = [];
+  for (let i = 0; i < mediaTokens.length; i++) {
+    const token = mediaTokens[i];
+    const reused = byToken.get(token);
+    if (reused) {
+      const existingAtt = Zotero.Items.getByLibraryAndKey(
+        readingAttachment.libraryID,
+        reused.attachmentKey,
+      );
+      if (existingAtt && !existingAtt.deleted) {
+        imported.push(reused);
+        continue;
+      }
+    }
+    requireValue(client.downloadMedia, "当前客户端不支持下载飞书评论图片");
+    const { bytes, mimeType } = await client.downloadMedia(token);
+    const ext = extensionForMime(mimeType);
+    const name = `feishu-${annotationKey}-${i + 1}.${ext}`;
+    const saved = await saveImageAttachment(parentItem, bytes, mimeType, name);
+    imported.push({
+      attachmentKey: saved.key,
+      name,
+      mimeType,
+      sourceMediaToken: token,
+    });
+  }
+  return [...localOnly, ...imported];
 }

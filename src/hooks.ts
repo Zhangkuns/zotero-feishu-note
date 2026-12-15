@@ -48,6 +48,7 @@ async function onStartup() {
   });
   addon.syncStatus.register();
   addon.annotations.register();
+  addon.annotationImages.register();
   addon.updates.start();
 
   await Promise.all(
@@ -70,6 +71,7 @@ async function onMainWindowUnload(win: Window): Promise<void> {
 }
 
 function onShutdown(): void {
+  addon.annotationImages.unregister();
   addon.annotations.unregister();
   addon.updates.stop();
   unregisterPreferencePane();

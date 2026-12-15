@@ -15,6 +15,7 @@ export interface AnnotationClient {
     block: string,
     comment: string,
     marker: string,
+    links?: string[],
   ): Promise<{ comment_id: string }>;
   update(
     doc: string,
@@ -22,6 +23,7 @@ export interface AnnotationClient {
     reply: string,
     text: string,
     marker: string,
+    links?: string[],
   ): Promise<void>;
   anchor(
     doc: string,
@@ -29,6 +31,15 @@ export interface AnnotationClient {
     revision: number,
     elements: any[],
   ): Promise<void>;
+  uploadImage?(
+    name: string,
+    bytes: Uint8Array,
+    mimeType: string,
+    folderToken?: string,
+  ): Promise<{ fileToken: string; url: string }>;
+  downloadMedia?(
+    fileToken: string,
+  ): Promise<{ bytes: Uint8Array; mimeType: string }>;
 }
 function escaped(text: string): string {
   return text.replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -78,7 +89,11 @@ export function hiddenSourceMarker(reply: any): string | undefined {
     );
   return validSource.test(decoded) ? decoded : undefined;
 }
-export function createElements(text: string, marker: string): any[] {
+export function createElements(
+  text: string,
+  marker: string,
+  links: string[] = [],
+): any[] {
   const raw = commentText(text).replace(/\n$/, hiddenMarker(marker) + "\n");
   requireValue([...raw].length <= 10000, "批注过长（飞书评论最多 10000 字符）");
   const chars = [...raw],
@@ -91,7 +106,27 @@ export function createElements(text: string, marker: string): any[] {
     });
   if (elements.length > 1 && !elements[elements.length - 1].text.trim())
     elements[elements.length - 2].text += elements.pop().text;
+  for (const link of links) {
+    if (link) elements.push({ type: "link", link });
+  }
   return elements;
+}
+const imageFileLinkPattern = /^https:\/\/[^/]+\/file\/[A-Za-z0-9]+$/;
+export function replyImageLinks(reply: any): string[] {
+  return (reply.content?.elements || [])
+    .map((e: any) => e.docs_link?.url)
+    .filter(
+      (url: unknown): url is string =>
+        typeof url === "string" && imageFileLinkPattern.test(url),
+    );
+}
+export function replyMediaTokens(reply: any): string[] {
+  const list = reply?.extra?.image_list;
+  if (!Array.isArray(list)) return [];
+  return list.filter(
+    (token: unknown): token is string =>
+      typeof token === "string" && Boolean(token.trim()),
+  );
 }
 export function replyText(reply: any): string {
   const raw = rawReplyText(reply);
@@ -130,6 +165,7 @@ export function sourceIdentity(
   }
 }
 export class FeishuAnnotationClient implements AnnotationClient {
+  private readonly imageFolderCache = new Map<string, string>();
   constructor(private readonly transport: FeishuTransport) {}
   private async request(
     ...args: Parameters<FeishuTransport["request"]>
@@ -307,6 +343,7 @@ export class FeishuAnnotationClient implements AnnotationClient {
     block: string,
     text: string,
     marker: string,
+    links: string[] = [],
   ): Promise<{ comment_id: string }> {
     await this.transport.waitForDocumentWrite();
     // POST creation must not be blindly retried on a lost response/5xx.
@@ -316,7 +353,7 @@ export class FeishuAnnotationClient implements AnnotationClient {
       {
         file_type: "docx",
         anchor: { block_id: block },
-        reply_elements: createElements(text, marker),
+        reply_elements: createElements(text, marker, links),
       },
       false,
     );
@@ -332,8 +369,9 @@ export class FeishuAnnotationClient implements AnnotationClient {
     reply: string,
     text: string,
     marker: string,
+    links: string[] = [],
   ): Promise<void> {
-    const elements = createElements(text, marker).map((e) =>
+    const elements = createElements(text, marker, links).map((e) =>
       e.type === "text"
         ? { type: "text_run", text_run: { text: e.text } }
         : { type: "docs_link", docs_link: { url: e.link } },
@@ -349,6 +387,106 @@ export class FeishuAnnotationClient implements AnnotationClient {
         "?file_type=docx",
       { content: { elements } },
     );
+  }
+  async uploadImage(
+    name: string,
+    bytes: Uint8Array,
+    mimeType: string,
+    folderToken?: string,
+  ): Promise<{ fileToken: string; url: string }> {
+    const targetFolder = await this.resolveImageFolder(folderToken || "");
+    const safeName =
+      name.replace(/[\\/:*?"<>|]+/g, "_").slice(0, 120) || "image.png";
+    const win = Zotero.getMainWindow() as any;
+    const formData = new win.FormData();
+    formData.append("file_name", safeName);
+    formData.append("parent_type", "explorer");
+    formData.append("parent_node", targetFolder);
+    formData.append("size", String(bytes.byteLength));
+    formData.append(
+      "file",
+      new win.Blob([bytes], { type: mimeType || "image/png" }),
+      safeName,
+    );
+    const data = await this.transport.mediaRequest(
+      "/drive/v1/files/upload_all",
+      formData,
+    );
+    const fileToken =
+      typeof data.file_token === "string" ? data.file_token : "";
+    requireValue(fileToken, "飞书未返回上传图片的 file_token");
+    return {
+      fileToken,
+      url: "https://my.feishu.cn/file/" + fileToken,
+    };
+  }
+  async downloadMedia(
+    fileToken: string,
+  ): Promise<{ bytes: Uint8Array; mimeType: string }> {
+    try {
+      return await this.transport.downloadBinary(
+        "/drive/v1/medias/" + encodeURIComponent(fileToken) + "/download",
+      );
+    } catch (error) {
+      if (
+        error instanceof FeishuError &&
+        (error.status === 403 || error.code === 99991672)
+      ) {
+        throw new FeishuError(
+          "下载飞书评论图片需要重新连接飞书补充媒体下载权限 (docs:document.media:download)",
+          error.status,
+          error.code,
+        );
+      }
+      throw error;
+    }
+  }
+  private async resolveImageFolder(baseFolder: string): Promise<string> {
+    const parsed = parseFolderInput(baseFolder);
+    const key = parsed || "__root__";
+    const cached = this.imageFolderCache.get(key);
+    if (cached) return cached;
+    let parentToken = parsed;
+    if (!parentToken) {
+      const root = await this.request(
+        "GET",
+        "/drive/explorer/v2/root_folder/meta",
+      );
+      parentToken = typeof root.token === "string" ? root.token : "";
+      requireValue(parentToken, "无法获取飞书云盘根目录");
+    }
+    try {
+      const list = await this.request(
+        "GET",
+        "/drive/v1/files?page_size=200&folder_token=" +
+          encodeURIComponent(parentToken),
+      );
+      const files = Array.isArray(list.files) ? (list.files as any[]) : [];
+      const existing = files.find(
+        (f) =>
+          f?.type === "folder" && f?.name === "_annotation_images" && f?.token,
+      );
+      if (existing?.token) {
+        this.imageFolderCache.set(key, String(existing.token));
+        return String(existing.token);
+      }
+      const created = await this.request(
+        "POST",
+        "/drive/v1/files/create_folder",
+        {
+          name: "_annotation_images",
+          folder_token: parentToken,
+        },
+      );
+      if (typeof created.token === "string" && created.token) {
+        this.imageFolderCache.set(key, created.token);
+        return created.token;
+      }
+    } catch {
+      // Fall back to uploading directly into the parent/root folder if listing or creating subfolder is not permitted.
+    }
+    this.imageFolderCache.set(key, parentToken);
+    return parentToken;
   }
   async anchor(
     doc: string,
@@ -368,4 +506,12 @@ export class FeishuAnnotationClient implements AnnotationClient {
       { update_text_elements: { elements } },
     );
   }
+}
+
+function parseFolderInput(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  const match = trimmed.match(/\/folder\/([A-Za-z0-9]+)/);
+  if (match) return match[1];
+  return /^[A-Za-z0-9]+$/.test(trimmed) ? trimmed : "";
 }

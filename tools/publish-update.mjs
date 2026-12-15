@@ -62,8 +62,9 @@ const notes = resolve(root, ".scaffold/build/release-notes.md");
 await writeFile(
   notes,
   `zotero-feishu-note ${pkg.version}\n\n` +
-    "- Fix Zotero library sync rejecting annotations imported from Feishu.\n" +
-    "- Migrate existing Feishu import metadata while preserving annotation text and anchors.\n",
+    "- Support pasting images directly into Zotero annotation comments (popup and sidebar) with inline preview, lightbox zoom, and WebDAV attachment sync.\n" +
+    "- Upload Zotero annotation images to Feishu Drive and attach clickable Feishu file links in synced comments.\n" +
+    "- Import images from Feishu document comments (extra.image_list) into Zotero annotations for inline display.\n",
 );
 console.log(
   JSON.stringify({ repo, tag, pluginId: pkg.config.addonID, channel, digest }),

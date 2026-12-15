@@ -25,6 +25,7 @@ export const FEISHU_SCOPES = [
   "docx:document",
   "docx:document.block:convert",
   "docs:document.media:upload",
+  "docs:document.media:download",
   "drive:file:upload",
   "drive:drive.metadata:readonly",
   "space:document:delete",
