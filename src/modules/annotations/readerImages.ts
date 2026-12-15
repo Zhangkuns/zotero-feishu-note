@@ -85,10 +85,10 @@ interface ReaderBinding {
   win: Window;
   doc: Document;
   observer: MutationObserver;
-  blobUrls: Map<string, string>;
+  dataUrls: Map<string, string>;
   onPaste: (event: ClipboardEvent) => void;
   onUnload: () => void;
-  rafId?: number;
+  renderTimer?: ReturnType<typeof setTimeout>;
   pasting: boolean;
 }
 
@@ -185,48 +185,54 @@ export class AnnotationImageReader {
     const doc: Document | undefined = win?.document;
     if (!win || !doc || !doc.body || this.bindings.has(win)) return;
 
-    if (!doc.getElementById(STYLE_ID)) {
-      const style = doc.createElement("style");
-      style.id = STYLE_ID;
-      style.textContent = STYLES;
-      (doc.head || doc.documentElement)?.appendChild(style);
+    try {
+      if (!doc.getElementById(STYLE_ID)) {
+        const style = doc.createElement("style");
+        style.id = STYLE_ID;
+        style.textContent = STYLES;
+        (doc.head || doc.documentElement)?.appendChild(style);
+      }
+
+      const chromeWin = Zotero.getMainWindow() as any;
+      const ObserverCtor = chromeWin?.MutationObserver || MutationObserver;
+
+      const binding: ReaderBinding = {
+        reader,
+        win,
+        doc,
+        dataUrls: new Map(),
+        pasting: false,
+        observer: new ObserverCtor(() => {
+          this.scheduleRender(binding);
+        }),
+        onPaste: (event: ClipboardEvent) => {
+          void this.handlePaste(binding, event);
+        },
+        onUnload: () => {
+          this.detachWindow(win);
+        },
+      };
+
+      doc.addEventListener("paste", binding.onPaste, true);
+      win.addEventListener("unload", binding.onUnload, { once: true });
+      binding.observer.observe(doc.body, { childList: true, subtree: true });
+
+      this.bindings.set(win, binding);
+      this.scheduleRender(binding);
+    } catch (error) {
+      Zotero.logError(
+        error instanceof Error ? error : new Error(String(error)),
+      );
     }
-
-    const binding: ReaderBinding = {
-      reader,
-      win,
-      doc,
-      blobUrls: new Map(),
-      pasting: false,
-      observer: new win.MutationObserver(() => {
-        this.scheduleRender(binding);
-      }),
-      onPaste: (event: ClipboardEvent) => {
-        void this.handlePaste(binding, event);
-      },
-      onUnload: () => {
-        this.detachWindow(win);
-      },
-    };
-
-    doc.addEventListener("paste", binding.onPaste, true);
-    win.addEventListener("unload", binding.onUnload, { once: true });
-    binding.observer.observe(doc.body, { childList: true, subtree: true });
-
-    this.bindings.set(win, binding);
-    this.scheduleRender(binding);
   }
 
   private detachWindow(win: Window): void {
     const binding = this.bindings.get(win);
     if (!binding) return;
     this.bindings.delete(win);
-    if (binding.rafId !== undefined) {
-      try {
-        win.cancelAnimationFrame(binding.rafId);
-      } catch {
-        // Window may already be closed.
-      }
+    if (binding.renderTimer !== undefined) {
+      clearTimeout(binding.renderTimer);
+      binding.renderTimer = undefined;
     }
     try {
       binding.observer.disconnect();
@@ -236,13 +242,10 @@ export class AnnotationImageReader {
       binding.doc
         .querySelectorAll(`.${CONTAINER_CLASS}, .${LIGHTBOX_CLASS}`)
         .forEach((el: Element) => el.remove());
-      for (const url of binding.blobUrls.values()) {
-        win.URL.revokeObjectURL(url);
-      }
     } catch {
       // Ignore errors when window is already torn down.
     }
-    binding.blobUrls.clear();
+    binding.dataUrls.clear();
   }
 
   private scheduleRenderAll(): void {
@@ -252,17 +255,17 @@ export class AnnotationImageReader {
   }
 
   private scheduleRender(binding: ReaderBinding): void {
-    if (!this.alive || binding.rafId !== undefined) return;
-    try {
-      binding.rafId = binding.win.requestAnimationFrame(() => {
-        binding.rafId = undefined;
-        if (this.alive && this.bindings.has(binding.win)) {
-          void this.renderReader(binding);
-        }
-      });
-    } catch {
-      this.detachWindow(binding.win);
-    }
+    if (!this.alive || binding.renderTimer !== undefined) return;
+    binding.renderTimer = setTimeout(() => {
+      binding.renderTimer = undefined;
+      if (this.alive && this.bindings.has(binding.win)) {
+        void this.renderReader(binding).catch((error) =>
+          Zotero.logError(
+            error instanceof Error ? error : new Error(String(error)),
+          ),
+        );
+      }
+    }, 30);
   }
 
   private resolveAnnotationKey(
@@ -324,7 +327,8 @@ export class AnnotationImageReader {
     if (!target || !target.closest(".comment")) return;
 
     const imageFile = extractClipboardImage(event.clipboardData);
-    if (!imageFile) return;
+    const nativeImage = imageFile ? undefined : readNativeClipboardImage();
+    if (!imageFile && !nativeImage) return;
 
     const annotationKey = this.resolveAnnotationKey(binding, target);
     if (!annotationKey) return;
@@ -342,15 +346,14 @@ export class AnnotationImageReader {
       if (!annotation || !annotation.isAnnotation() || annotation.deleted) {
         return;
       }
-      const buffer = await imageFile.arrayBuffer();
-      const winUint8 = (binding.win as any).Uint8Array || Uint8Array;
-      const bytes = Uint8Array.from(new winUint8(buffer) as Uint8Array);
-      if (!bytes.byteLength) return;
-      await attachAnnotationImage(
-        annotation,
-        bytes,
-        imageFile.type || "image/png",
-      );
+      const payload = imageFile
+        ? {
+            bytes: await readFileBytes(imageFile),
+            mimeType: imageFile.type || "image/png",
+          }
+        : nativeImage!;
+      if (!payload.bytes.byteLength) return;
+      await attachAnnotationImage(annotation, payload.bytes, payload.mimeType);
       this.scheduleRender(binding);
     } catch (error) {
       Zotero.logError(
@@ -538,17 +541,94 @@ export class AnnotationImageReader {
     libraryID: number,
     ref: AnnotationImageRef,
   ): Promise<string | undefined> {
-    const cached = binding.blobUrls.get(ref.attachmentKey);
+    const cached = binding.dataUrls.get(ref.attachmentKey);
     if (cached) return cached;
     const loaded = await readAnnotationImageBytes(libraryID, ref.attachmentKey);
     if (!loaded) return undefined;
-    const winAny = binding.win as any;
-    const blob = new winAny.Blob([loaded.bytes], {
-      type: loaded.mimeType || ref.mimeType || "image/png",
-    });
-    const url = binding.win.URL.createObjectURL(blob);
-    binding.blobUrls.set(ref.attachmentKey, url);
-    return url;
+    const mime = loaded.mimeType || ref.mimeType || "image/png";
+    const dataUrl = `data:${mime};base64,${bytesToBase64(loaded.bytes)}`;
+    binding.dataUrls.set(ref.attachmentKey, dataUrl);
+    return dataUrl;
+  }
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  const chunk = 0x8000;
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  const win = Zotero.getMainWindow() as any;
+  return win?.btoa ? win.btoa(binary) : btoa(binary);
+}
+
+function readFileBytes(file: File): Promise<Uint8Array> {
+  return new Promise((resolve, reject) => {
+    const chromeWin = Zotero.getMainWindow() as any;
+    const ReaderCtor = chromeWin?.FileReader || FileReader;
+    const reader = new ReaderCtor();
+    reader.onload = () => {
+      const result = reader.result;
+      if (result && typeof result.byteLength === "number") {
+        const winU8 = chromeWin?.Uint8Array || Uint8Array;
+        resolve(Uint8Array.from(new winU8(result) as Uint8Array));
+      } else {
+        resolve(new Uint8Array());
+      }
+    };
+    reader.onerror = () =>
+      reject(reader.error || new Error("Failed to read pasted image"));
+    reader.readAsArrayBuffer(file);
+  });
+}
+
+function readNativeClipboardImage():
+  { bytes: Uint8Array; mimeType: string } | undefined {
+  try {
+    const flavors = ["image/png", "image/jpeg"];
+    const clipType = Ci.nsIClipboard.kGlobalClipboard;
+    if (!Services.clipboard.hasDataMatchingFlavors(flavors, clipType)) {
+      return undefined;
+    }
+    const trans = Cc["@mozilla.org/widget/transferable;1"].createInstance(
+      Ci.nsITransferable,
+    );
+    trans.init(null as any);
+    for (const flavor of flavors) {
+      trans.addDataFlavor(flavor);
+    }
+    Services.clipboard.getData(trans, clipType);
+    const dataObj: any = {};
+    const flavorObj: any = {};
+    trans.getAnyTransferData(flavorObj, dataObj);
+    const mimeType = String(flavorObj.value || "image/png");
+    const stream = dataObj.value?.QueryInterface?.(Ci.nsIInputStream);
+    if (!stream) return undefined;
+    const binStream = Cc["@mozilla.org/binaryinputstream;1"].createInstance(
+      Ci.nsIBinaryInputStream,
+    );
+    binStream.setInputStream(stream);
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    while (true) {
+      const avail = binStream.available();
+      if (!avail) break;
+      const arr = binStream.readByteArray(avail);
+      const u8 = new Uint8Array(arr);
+      chunks.push(u8);
+      total += u8.byteLength;
+    }
+    binStream.close();
+    if (!total) return undefined;
+    const merged = new Uint8Array(total);
+    let offset = 0;
+    for (const part of chunks) {
+      merged.set(part, offset);
+      offset += part.byteLength;
+    }
+    return { bytes: merged, mimeType };
+  } catch {
+    return undefined;
   }
 }
 

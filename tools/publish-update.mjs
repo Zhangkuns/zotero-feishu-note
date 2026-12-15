@@ -62,8 +62,8 @@ const notes = resolve(root, ".scaffold/build/release-notes.md");
 await writeFile(
   notes,
   `zotero-feishu-note ${pkg.version}\n\n` +
-    "- Fix cross-realm DOM target check and popup annotation ID lookup when pasting images into Zotero reader annotation popups.\n" +
-    "- Safely copy clipboard image buffers across Zotero iframe realms.\n",
+    "- Fix Gecko cross-compartment security errors in reader image attachment (use chrome MutationObserver, setTimeout, FileReader, and data URLs).\n" +
+    "- Add native nsIClipboard image fallback for macOS screenshot paste into annotation comments.\n",
 );
 console.log(
   JSON.stringify({ repo, tag, pluginId: pkg.config.addonID, channel, digest }),
