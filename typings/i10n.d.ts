@@ -111,4 +111,14 @@ export type FluentMessageId =
   | 'sync-status-failed'
   | 'sync-status-failed-generic'
   | 'sync-status-success'
-  | 'sync-status-syncing';
+  | 'sync-status-syncing'
+  | 'task-reopen-confirm'
+  | 'task-status-column'
+  | 'task-status-done'
+  | 'task-status-error'
+  | 'task-status-loading'
+  | 'task-status-missing'
+  | 'task-status-needs-auth'
+  | 'task-status-todo'
+  | 'task-status-update-failed'
+  | 'task-status-updating';

@@ -16,6 +16,7 @@ import {
   FeishuSyncExecutor,
   type SectionCheckpoint,
 } from "./feishu/syncExecutor";
+import { FeishuTaskClient } from "./feishu/taskClient";
 import { FeishuTransport } from "./feishu/transport";
 
 export { FeishuError } from "./feishu/transport";
@@ -36,6 +37,7 @@ export interface CreatedDocument {
 
 export class FeishuClient {
   readonly annotations: FeishuAnnotationClient;
+  readonly tasks: FeishuTaskClient;
   private readonly transport: FeishuTransport;
   private readonly reader: FeishuDocumentReader;
   private readonly writer: FeishuBlockWriter;
@@ -44,6 +46,7 @@ export class FeishuClient {
   constructor(oauth: OAuthService) {
     this.transport = new FeishuTransport(oauth);
     this.annotations = new FeishuAnnotationClient(this.transport);
+    this.tasks = new FeishuTaskClient(this.transport);
     this.reader = new FeishuDocumentReader(this.transport);
     this.writer = new FeishuBlockWriter(this.transport);
     this.executor = new FeishuSyncExecutor(

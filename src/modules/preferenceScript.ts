@@ -43,12 +43,7 @@ export async function registerPrefsScripts(window: Window): Promise<void> {
       addon.sync.oauth.cancelPendingAuthorization();
       return;
     }
-    if (
-      addon.sync.oauth.isAuthorized() &&
-      !addon.sync.oauth.missingAnnotationScopes(
-        Boolean(getPref("syncDeletedAnnotations")),
-      ).length
-    ) {
+    if (addon.sync.oauth.isAuthorized() && !missingConnectionScopes().length) {
       addon.sync.oauth.clearAuthorization();
       await renderConnectionStatus(document, status);
       await renderAction(document, action, false);
@@ -66,6 +61,7 @@ export async function registerPrefsScripts(window: Window): Promise<void> {
       void addon.sync.annotations
         .retryPending()
         .catch((error) => ztoolkit.log("Annotation retry failed", error));
+      addon.taskStatus?.refreshAll();
     } catch (error) {
       await renderAuthorizationError(document, status, error);
     } finally {
@@ -80,9 +76,7 @@ export async function registerPrefsScripts(window: Window): Promise<void> {
     testConnection.disabled = true;
     try {
       const user = await addon.sync.getCurrentUser();
-      const missing = addon.sync.oauth.missingAnnotationScopes(
-        Boolean(getPref("syncDeletedAnnotations")),
-      );
+      const missing = missingConnectionScopes();
       if (missing.length) {
         await setStatus(
           document,
@@ -117,6 +111,14 @@ export async function registerPrefsScripts(window: Window): Promise<void> {
     () => addon.sync.oauth.cancelPendingAuthorization(),
     { once: true },
   );
+}
+
+function missingConnectionScopes(): string[] {
+  const includeDeletion = Boolean(getPref("syncDeletedAnnotations"));
+  if (typeof addon.sync.oauth.missingRequiredScopes === "function") {
+    return addon.sync.oauth.missingRequiredScopes(includeDeletion);
+  }
+  return addon.sync.oauth.missingAnnotationScopes(includeDeletion);
 }
 
 function refreshStylesheet(document: Document): void {
@@ -163,9 +165,7 @@ async function renderConnectionStatus(
   await setStatus(document, status, "busy", "pref-status-loading-user");
   try {
     const user = await addon.sync.getCurrentUser();
-    const missing = addon.sync.oauth.missingAnnotationScopes(
-      Boolean(getPref("syncDeletedAnnotations")),
-    );
+    const missing = missingConnectionScopes();
     if (missing.length) {
       await setStatus(
         document,
@@ -205,9 +205,7 @@ async function renderAction(
   const mode = authorizationPending
     ? "cancel"
     : addon.sync.oauth.isAuthorized()
-      ? addon.sync.oauth.missingAnnotationScopes(
-          Boolean(getPref("syncDeletedAnnotations")),
-        ).length
+      ? missingConnectionScopes().length
         ? "reauthorize"
         : "disconnect"
       : "connect";

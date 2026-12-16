@@ -1,4 +1,5 @@
-.zotero-feishu-sync-cell {
+.zotero-feishu-sync-cell,
+.zotero-feishu-task-cell {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -6,7 +7,8 @@
   padding: 0;
 }
 
-.zotero-feishu-sync-indicator {
+.zotero-feishu-sync-indicator,
+.zotero-feishu-task-indicator {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -19,34 +21,72 @@
   line-height: 1;
 }
 
-.zotero-feishu-sync-indicator.is-syncing {
+.zotero-feishu-task-indicator {
+  border-radius: 4px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.zotero-feishu-task-indicator:hover {
+  background: rgba(128, 128, 128, 0.16);
+}
+
+.zotero-feishu-sync-indicator.is-syncing,
+.zotero-feishu-task-indicator.is-loading,
+.zotero-feishu-task-indicator.is-updating {
   width: 14px;
   height: 14px;
   border: 2px solid rgba(74, 85, 104, 0.28);
   border-top-color: #356fd3;
   border-radius: 50%;
   animation: zotero-feishu-spin 0.8s linear infinite;
+  cursor: wait;
 }
 
-.zotero-feishu-sync-indicator.is-success {
+.zotero-feishu-sync-indicator.is-success,
+.zotero-feishu-task-indicator.is-done {
   color: #247a3c;
 }
 
-.zotero-feishu-sync-indicator.is-failed {
+.zotero-feishu-sync-indicator.is-failed,
+.zotero-feishu-task-indicator.is-todo {
   color: #c43131;
+}
+
+.zotero-feishu-task-indicator.is-missing,
+.zotero-feishu-task-indicator.is-needs-auth {
+  color: #7c8594;
+  font-size: 13px;
+}
+
+.zotero-feishu-task-indicator.is-error {
+  color: #c47a16;
+  font-size: 14px;
 }
 
 #zotero-items-tree
   .virtualized-table:focus-within
   .row.selected
-  .zotero-feishu-sync-indicator {
+  .zotero-feishu-sync-indicator,
+#zotero-items-tree
+  .virtualized-table:focus-within
+  .row.selected
+  .zotero-feishu-task-indicator {
   color: var(--color-accent-text);
 }
 
 #zotero-items-tree
   .virtualized-table:focus-within
   .row.selected
-  .zotero-feishu-sync-indicator.is-syncing {
+  .zotero-feishu-sync-indicator.is-syncing,
+#zotero-items-tree
+  .virtualized-table:focus-within
+  .row.selected
+  .zotero-feishu-task-indicator.is-loading,
+#zotero-items-tree
+  .virtualized-table:focus-within
+  .row.selected
+  .zotero-feishu-task-indicator.is-updating {
   border-color: rgba(255, 255, 255, 0.42);
   border-top-color: var(--color-accent-text);
 }
@@ -58,22 +98,37 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  .zotero-feishu-sync-indicator.is-syncing {
+  .zotero-feishu-sync-indicator.is-syncing,
+  .zotero-feishu-task-indicator.is-loading,
+  .zotero-feishu-task-indicator.is-updating {
     border-color: rgba(226, 232, 240, 0.32);
     border-top-color: #75a7ff;
   }
 
-  .zotero-feishu-sync-indicator.is-success {
+  .zotero-feishu-sync-indicator.is-success,
+  .zotero-feishu-task-indicator.is-done {
     color: #62c77c;
   }
 
-  .zotero-feishu-sync-indicator.is-failed {
+  .zotero-feishu-sync-indicator.is-failed,
+  .zotero-feishu-task-indicator.is-todo {
     color: #ff7777;
+  }
+
+  .zotero-feishu-task-indicator.is-missing,
+  .zotero-feishu-task-indicator.is-needs-auth {
+    color: #9ca3af;
+  }
+
+  .zotero-feishu-task-indicator.is-error {
+    color: #f5b958;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .zotero-feishu-sync-indicator.is-syncing {
+  .zotero-feishu-sync-indicator.is-syncing,
+  .zotero-feishu-task-indicator.is-loading,
+  .zotero-feishu-task-indicator.is-updating {
     animation-duration: 1.6s;
   }
 }

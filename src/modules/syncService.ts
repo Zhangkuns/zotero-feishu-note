@@ -10,6 +10,7 @@ import { StateStore } from "./stateStore";
 import { mappingNote } from "./annotations/mapping";
 import { NativeAnnotationService } from "./annotations/service";
 import type { AnnotationClient } from "./annotations/client";
+import type { TaskClient } from "./feishu/taskClient";
 import type {
   DocumentModel,
   DocumentSection,
@@ -35,6 +36,7 @@ export interface SyncStateRepository {
 
 export interface SyncClient {
   annotations?: AnnotationClient;
+  tasks?: TaskClient;
   getCurrentUser(): Promise<FeishuUser>;
   testConnection(folderToken: string): Promise<void>;
   createDocument(title: string, folderToken: string): Promise<CreatedDocument>;

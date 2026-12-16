@@ -36,6 +36,11 @@ export type PaperMapping = MappingBase &
         schema: "zotero-feishu-mapping/v3";
         documents: Record<MappingMode, HTMLDocument | null>;
       }
+    | {
+        schema: "zotero-feishu-mapping/v4";
+        documents: Record<MappingMode, HTMLDocument | null>;
+        task_guid: string | null;
+      }
   );
 export function documentAttachmentKey(
   document: ArchiveDocument | ReadingDocument | HTMLDocument,
@@ -106,22 +111,47 @@ export function uniqueJSON(raw: string): any {
   }
   return parsed;
 }
+const TASK_GUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function taskGuid(value: unknown): value is string {
+  return typeof value === "string" && TASK_GUID_RE.test(value);
+}
+
 export function validateMapping(m: any): PaperMapping {
-  keys(
-    m,
-    ["schema", "zotero", "documents", "default_annotation_target"],
-    "mapping",
+  requireValue(
+    m && typeof m === "object" && !Array.isArray(m),
+    "mapping: wrong fields",
   );
   requireValue(
     [
       "zotero-feishu-mapping/v1",
       "zotero-feishu-mapping/v2",
       "zotero-feishu-mapping/v3",
+      "zotero-feishu-mapping/v4",
     ].includes(m.schema),
     "unsupported mapping schema",
   );
+  const expectedTopKeys =
+    m.schema === "zotero-feishu-mapping/v4"
+      ? [
+          "default_annotation_target",
+          "documents",
+          "schema",
+          "task_guid",
+          "zotero",
+        ]
+      : ["default_annotation_target", "documents", "schema", "zotero"];
+  keys(m, expectedTopKeys, "mapping");
+  if (m.schema === "zotero-feishu-mapping/v4") {
+    requireValue(
+      m.task_guid === null || taskGuid(m.task_guid),
+      "invalid task_guid",
+    );
+  }
   const attachmentField =
-    m.schema === "zotero-feishu-mapping/v3"
+    m.schema === "zotero-feishu-mapping/v3" ||
+    m.schema === "zotero-feishu-mapping/v4"
       ? "html_attachment_key"
       : m.schema === "zotero-feishu-mapping/v2"
         ? "pdf_attachment_key"
@@ -249,7 +279,8 @@ export function mappingNote(item: Zotero.Item): PaperMappingNote | undefined {
         a.isAttachment() &&
         a.parentID === item.id &&
         a.getField("title") === d.title &&
-        (mapping.schema === "zotero-feishu-mapping/v3"
+        (mapping.schema === "zotero-feishu-mapping/v3" ||
+        mapping.schema === "zotero-feishu-mapping/v4"
           ? a.attachmentContentType === "text/html"
           : mapping.schema === "zotero-feishu-mapping/v2"
             ? a.attachmentContentType === "application/pdf"
@@ -267,4 +298,36 @@ export function mappingNote(item: Zotero.Item): PaperMappingNote | undefined {
       mapping.documents["english-original"]?.url ||
       Object.values(mapping.documents).find((d) => d)?.url,
   };
+}
+
+export function mappingTaskGuid(item: Zotero.Item): string | undefined {
+  if (!item?.isRegularItem?.()) return undefined;
+  if (item.libraryID !== Zotero.Libraries.userLibraryID) return undefined;
+  const notes = (item.getNotes?.() || [])
+    .map((id) => Zotero.Items.get(id))
+    .filter((n) => {
+      const html = n?.getNote?.() || "";
+      return (
+        html.includes("飞书文档映射") || html.includes("zotero-feishu-mapping/")
+      );
+    });
+  if (notes.length !== 1) return undefined;
+  const html = notes[0].getNote();
+  if (!html.includes("zotero-feishu-mapping/v4")) return undefined;
+  try {
+    const document = new DOMParser().parseFromString(html, "text/html");
+    const pre = document.querySelectorAll("pre");
+    if (pre.length !== 1) return undefined;
+    const parsed = validateMapping(uniqueJSON(pre[0].textContent || ""));
+    if (
+      parsed.schema !== "zotero-feishu-mapping/v4" ||
+      parsed.zotero.item_key !== item.key ||
+      !parsed.task_guid
+    ) {
+      return undefined;
+    }
+    return parsed.task_guid;
+  } catch {
+    return undefined;
+  }
 }

@@ -4,6 +4,7 @@ import {
   FeishuDeviceAuth,
   ANNOTATION_SCOPES,
   ANNOTATION_DELETE_SCOPE,
+  TASK_SCOPES,
   InvalidFeishuApplicationError,
   type ProgressCallback,
   type RegisteredApp,
@@ -92,6 +93,22 @@ export class OAuthService {
       ...(includeDeletion && !granted.has(ANNOTATION_DELETE_SCOPE)
         ? [ANNOTATION_DELETE_SCOPE]
         : []),
+    ];
+  }
+
+  missingTaskScopes(): string[] {
+    const granted = new Set(
+      (this.credentials.getTokens()?.scope || "")
+        .split(/[\s,]+/)
+        .filter(Boolean),
+    );
+    return TASK_SCOPES.filter((scope) => !granted.has(scope));
+  }
+
+  missingRequiredScopes(includeDeletion = false): string[] {
+    return [
+      ...this.missingAnnotationScopes(includeDeletion),
+      ...this.missingTaskScopes(),
     ];
   }
 

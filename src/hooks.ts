@@ -47,6 +47,7 @@ async function onStartup() {
     image: `chrome://${addon.data.config.addonRef}/content/icons/favicon.png`,
   });
   addon.syncStatus.register();
+  addon.taskStatus.register();
   addon.annotations.register();
   addon.annotationImages.register();
   addon.updates.start();
@@ -76,6 +77,7 @@ function onShutdown(): void {
   addon.updates.stop();
   unregisterPreferencePane();
   addon.sync.unregister();
+  addon.taskStatus.unregister();
   addon.syncStatus.unregister();
   unregisterMenus();
   for (const win of Zotero.getMainWindows()) {

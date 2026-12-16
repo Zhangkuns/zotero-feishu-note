@@ -18,10 +18,12 @@ export const ANNOTATION_SCOPES = [
   "docs:document.comment:update",
 ] as const;
 export const ANNOTATION_DELETE_SCOPE = "docs:document.comment:delete";
+export const TASK_SCOPES = ["task:task:read", "task:task:write"] as const;
 
 export const FEISHU_SCOPES = [
   ...ANNOTATION_SCOPES,
   ANNOTATION_DELETE_SCOPE,
+  ...TASK_SCOPES,
   "docx:document",
   "docx:document.block:convert",
   "docs:document.media:upload",

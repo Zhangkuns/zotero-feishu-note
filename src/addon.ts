@@ -2,6 +2,7 @@ import { config } from "../package.json";
 import hooks from "./hooks";
 import { SyncService } from "./modules/syncService";
 import { SyncStatusService } from "./modules/syncStatus";
+import { TaskStatusService } from "./modules/taskStatus";
 import { AnnotationObserver } from "./modules/annotationSync";
 import { AnnotationImageReader } from "./modules/annotations/readerImages";
 import { createZToolkit } from "./utils/ztoolkit";
@@ -25,6 +26,7 @@ class Addon {
   public hooks: typeof hooks;
   public sync: SyncService;
   public syncStatus: SyncStatusService;
+  public taskStatus: TaskStatusService;
   public annotations: AnnotationObserver;
   public annotationImages: AnnotationImageReader;
   public updates: PluginUpdates;
@@ -42,6 +44,7 @@ class Addon {
     this.hooks = hooks;
     this.sync = new SyncService();
     this.syncStatus = new SyncStatusService();
+    this.taskStatus = new TaskStatusService();
     this.annotations = new AnnotationObserver();
     this.annotationImages = new AnnotationImageReader();
     this.updates = new PluginUpdates();
