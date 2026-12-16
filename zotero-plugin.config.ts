@@ -32,6 +32,7 @@ export default defineConfig({
         entryPoints: ["src/index.ts"],
         define: {
           __env__: `"${process.env.NODE_ENV}"`,
+          PACKAGE_VERSION: `"3.2.1"`,
         },
         bundle: true,
         target: "firefox115",

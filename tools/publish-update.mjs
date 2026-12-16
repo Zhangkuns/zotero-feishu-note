@@ -62,8 +62,8 @@ const notes = resolve(root, ".scaffold/build/release-notes.md");
 await writeFile(
   notes,
   `zotero-feishu-note ${pkg.version}\n\n` +
-    "- Fix Gecko cross-compartment security errors in reader image attachment (use chrome MutationObserver, setTimeout, FileReader, and data URLs).\n" +
-    "- Add native nsIClipboard image fallback for macOS screenshot paste into annotation comments.\n",
+    "- Render LaTeX math ($...$, $$...$$, \\(...\\), \\[...\\]) inline inside Zotero reader annotation comments (sidebar cards and popups) using MathJax SVG.\n" +
+    "- Click rendered math comments to edit raw LaTeX; blur automatically re-renders while keeping underlying annotationComment text intact.\n",
 );
 console.log(
   JSON.stringify({ repo, tag, pluginId: pkg.config.addonID, channel, digest }),

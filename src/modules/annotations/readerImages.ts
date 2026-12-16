@@ -5,12 +5,55 @@ import {
   removeAnnotationImage,
   type AnnotationImageRef,
 } from "./images";
+import {
+  hasCommentMath,
+  renderLatexToSvg,
+  tokenizeCommentMath,
+} from "./commentMath";
 
 const STYLE_ID = "zfn-annotation-images-style";
 const CONTAINER_CLASS = "zfn-comment-images";
+const MATH_CLASS = "zfn-comment-math";
+const MATH_ACTIVE_CLASS = "zfn-math-rendered";
 const LIGHTBOX_CLASS = "zfn-comment-lightbox";
 
 const STYLES = `
+.comment.${MATH_ACTIVE_CLASS} > :not(.${MATH_CLASS}):not(.${CONTAINER_CLASS}) {
+  display: none !important;
+}
+.comment:not(.${MATH_ACTIVE_CLASS}) > .${MATH_CLASS} {
+  display: none;
+}
+.${MATH_CLASS} {
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.55;
+  cursor: text;
+  user-select: text;
+  padding: 2px 0;
+}
+.${MATH_CLASS} .zfn-math-inline {
+  display: inline-block;
+  vertical-align: middle;
+  line-height: 1;
+  margin: 0 1px;
+}
+.${MATH_CLASS} .zfn-math-inline svg {
+  vertical-align: -0.15em;
+  max-width: 100%;
+}
+.${MATH_CLASS} .zfn-math-block {
+  display: block;
+  text-align: center;
+  margin: 6px 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  max-width: 100%;
+}
+.${MATH_CLASS} .zfn-math-block svg {
+  max-width: 100%;
+  height: auto;
+}
 .${CONTAINER_CLASS} {
   display: flex;
   flex-wrap: wrap;
@@ -86,7 +129,11 @@ interface ReaderBinding {
   doc: Document;
   observer: MutationObserver;
   dataUrls: Map<string, string>;
+  editingComments: WeakSet<Element>;
   onPaste: (event: ClipboardEvent) => void;
+  onFocusIn: (event: FocusEvent) => void;
+  onFocusOut: (event: FocusEvent) => void;
+  onInput: (event: Event) => void;
   onUnload: () => void;
   renderTimer?: ReturnType<typeof setTimeout>;
   pasting: boolean;
@@ -201,6 +248,7 @@ export class AnnotationImageReader {
         win,
         doc,
         dataUrls: new Map(),
+        editingComments: new WeakSet(),
         pasting: false,
         observer: new ObserverCtor(() => {
           this.scheduleRender(binding);
@@ -208,12 +256,47 @@ export class AnnotationImageReader {
         onPaste: (event: ClipboardEvent) => {
           void this.handlePaste(binding, event);
         },
+        onFocusIn: (event: FocusEvent) => {
+          const target = this.eventElement(event.target);
+          const commentEl = target?.closest(".comment");
+          if (
+            commentEl &&
+            !commentEl.classList.contains(MATH_ACTIVE_CLASS) &&
+            !target?.closest(`.${MATH_CLASS}`)
+          ) {
+            binding.editingComments.add(commentEl);
+          }
+        },
+        onFocusOut: (event: FocusEvent) => {
+          const target = this.eventElement(event.target);
+          const commentEl = target?.closest(".comment");
+          if (!commentEl) return;
+          setTimeout(() => {
+            if (!this.alive || !this.bindings.has(win)) return;
+            const active = doc.activeElement;
+            if (!active || !commentEl.contains(active)) {
+              binding.editingComments.delete(commentEl);
+              this.scheduleRender(binding);
+            }
+          }, 50);
+        },
+        onInput: (event: Event) => {
+          const target = this.eventElement(event.target);
+          const commentEl = target?.closest(".comment");
+          if (commentEl) {
+            binding.editingComments.add(commentEl);
+            commentEl.classList.remove(MATH_ACTIVE_CLASS);
+          }
+        },
         onUnload: () => {
           this.detachWindow(win);
         },
       };
 
       doc.addEventListener("paste", binding.onPaste, true);
+      doc.addEventListener("focusin", binding.onFocusIn, true);
+      doc.addEventListener("focusout", binding.onFocusOut, true);
+      doc.addEventListener("input", binding.onInput, true);
       win.addEventListener("unload", binding.onUnload, { once: true });
       binding.observer.observe(doc.body, { childList: true, subtree: true });
 
@@ -237,10 +320,18 @@ export class AnnotationImageReader {
     try {
       binding.observer.disconnect();
       binding.doc.removeEventListener("paste", binding.onPaste, true);
+      binding.doc.removeEventListener("focusin", binding.onFocusIn, true);
+      binding.doc.removeEventListener("focusout", binding.onFocusOut, true);
+      binding.doc.removeEventListener("input", binding.onInput, true);
       win.removeEventListener("unload", binding.onUnload);
       binding.doc.getElementById(STYLE_ID)?.remove();
       binding.doc
-        .querySelectorAll(`.${CONTAINER_CLASS}, .${LIGHTBOX_CLASS}`)
+        .querySelectorAll(`.${MATH_ACTIVE_CLASS}`)
+        .forEach((el: Element) => el.classList.remove(MATH_ACTIVE_CLASS));
+      binding.doc
+        .querySelectorAll(
+          `.${CONTAINER_CLASS}, .${MATH_CLASS}, .${LIGHTBOX_CLASS}`,
+        )
         .forEach((el: Element) => el.remove());
     } catch {
       // Ignore errors when window is already torn down.
@@ -266,6 +357,84 @@ export class AnnotationImageReader {
         );
       }
     }, 30);
+  }
+
+  private eventElement(raw: EventTarget | null): Element | null {
+    const node = raw as Node | null;
+    if (!node) return null;
+    return node.nodeType === 1 ? (node as Element) : node.parentElement || null;
+  }
+
+  private syncCommentMath(
+    binding: ReaderBinding,
+    annotation: Zotero.Item,
+    commentEl: Element,
+  ): void {
+    const comment = (annotation.annotationComment || "").trim();
+    const existing = commentEl.querySelector(`:scope > .${MATH_CLASS}`);
+
+    if (!comment || !hasCommentMath(comment)) {
+      commentEl.classList.remove(MATH_ACTIVE_CLASS);
+      existing?.remove();
+      return;
+    }
+
+    if (binding.editingComments.has(commentEl)) {
+      commentEl.classList.remove(MATH_ACTIVE_CLASS);
+      return;
+    }
+
+    const container = existing || binding.doc.createElement("div");
+    if (!existing) {
+      container.className = MATH_CLASS;
+      container.addEventListener("click", () => {
+        const sel = binding.win.getSelection()?.toString();
+        if (sel) return;
+        binding.editingComments.add(commentEl);
+        commentEl.classList.remove(MATH_ACTIVE_CLASS);
+        setTimeout(() => {
+          const editable = commentEl.querySelector(
+            '[contenteditable="true"], [contenteditable]',
+          ) as HTMLElement | null;
+          editable?.focus?.();
+        }, 0);
+      });
+      const imagesEl = commentEl.querySelector(`:scope > .${CONTAINER_CLASS}`);
+      if (imagesEl) {
+        commentEl.insertBefore(container, imagesEl);
+      } else {
+        commentEl.appendChild(container);
+      }
+    }
+
+    if (container.getAttribute("data-zfn-math-src") !== comment) {
+      container.setAttribute("data-zfn-math-src", comment);
+      const fragment = binding.doc.createDocumentFragment();
+      const segments = tokenizeCommentMath(comment);
+      for (const seg of segments) {
+        if (seg.type === "text") {
+          fragment.appendChild(binding.doc.createTextNode(seg.value));
+          continue;
+        }
+        const svgMarkup = renderLatexToSvg(seg.tex, seg.display);
+        const svgEl = svgMarkup
+          ? parseSvgNode(binding.doc, svgMarkup)
+          : undefined;
+        if (!svgEl) {
+          const raw = seg.display ? `$$${seg.tex}$$` : `$${seg.tex}$`;
+          fragment.appendChild(binding.doc.createTextNode(raw));
+          continue;
+        }
+        const span = binding.doc.createElement(seg.display ? "div" : "span");
+        span.className = seg.display ? "zfn-math-block" : "zfn-math-inline";
+        span.setAttribute("data-tex", seg.tex);
+        span.appendChild(svgEl);
+        fragment.appendChild(span);
+      }
+      container.replaceChildren(fragment);
+    }
+
+    commentEl.classList.add(MATH_ACTIVE_CLASS);
   }
 
   private resolveAnnotationKey(
@@ -403,8 +572,20 @@ export class AnnotationImageReader {
     );
     if (!annotation || !annotation.isAnnotation() || annotation.deleted) {
       scope.querySelector(`.${CONTAINER_CLASS}`)?.remove();
+      scope.querySelector(`.${MATH_CLASS}`)?.remove();
+      scope
+        .querySelector(`.${MATH_ACTIVE_CLASS}`)
+        ?.classList.remove(MATH_ACTIVE_CLASS);
       return;
     }
+
+    const commentEl = mountHost.classList.contains("comment")
+      ? mountHost
+      : scope.querySelector(".comment");
+    if (commentEl) {
+      this.syncCommentMath(binding, annotation, commentEl);
+    }
+
     if (!annotation.annotationPosition) {
       await Zotero.Items.loadDataTypes([annotation], ["annotationDeferred"]);
     }
@@ -549,6 +730,19 @@ export class AnnotationImageReader {
     const dataUrl = `data:${mime};base64,${bytesToBase64(loaded.bytes)}`;
     binding.dataUrls.set(ref.attachmentKey, dataUrl);
     return dataUrl;
+  }
+}
+
+function parseSvgNode(doc: Document, svgMarkup: string): Element | undefined {
+  try {
+    const chromeWin = Zotero.getMainWindow() as any;
+    const ParserCtor = chromeWin?.DOMParser || DOMParser;
+    const parsed = new ParserCtor().parseFromString(svgMarkup, "image/svg+xml");
+    const root = parsed?.documentElement;
+    if (!root || root.nodeName.toLowerCase() !== "svg") return undefined;
+    return doc.importNode(root, true) as Element;
+  } catch {
+    return undefined;
   }
 }
 

@@ -1,7 +1,7 @@
 {
   "name": "zotero-feishu-note",
   "type": "module",
-  "version": "0.8.0-beta.12",
+  "version": "0.8.0-beta.13",
   "description": "Sync annotations between Zotero reading attachments and mapped Feishu documents",
   "config": {
     "addonName": "zotero-feishu-note",
@@ -31,6 +31,7 @@
     "publish:update": "node tools/publish-update.mjs"
   },
   "dependencies": {
+    "mathjax-full": "^3.2.1",
     "zotero-plugin-toolkit": "^5.1.4"
   },
   "devDependencies": {
