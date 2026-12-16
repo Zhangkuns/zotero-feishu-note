@@ -31,6 +31,7 @@ async function onStartup() {
     Zotero.initializationPromise,
     Zotero.unlockPromise,
     Zotero.uiReadyPromise,
+    addon.sync.oauth.ensureReady().catch(() => undefined),
   ]);
 
   initLocale();

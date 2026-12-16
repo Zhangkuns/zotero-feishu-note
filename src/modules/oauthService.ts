@@ -42,9 +42,16 @@ export class OAuthService {
     },
   ) {}
 
+  async ensureReady(): Promise<void> {
+    if (typeof this.credentials.ready === "function") {
+      await this.credentials.ready();
+    }
+  }
+
   async startAutomaticAuthorization(
     onProgress?: ProgressCallback,
   ): Promise<void> {
+    await this.ensureReady();
     const configuredApp = this.getConfiguredApplication();
     try {
       return await this.runAuthorization(configuredApp, onProgress);
@@ -61,6 +68,7 @@ export class OAuthService {
   }
 
   async getAccessToken(): Promise<string> {
+    await this.ensureReady();
     const tokens = this.credentials.getTokens();
     if (!tokens) throw new Error("Feishu account is not authorized");
     if (tokens.expiresAt > this.dependencies.now() + 60_000) {

@@ -62,9 +62,8 @@ const notes = resolve(root, ".scaffold/build/release-notes.md");
 await writeFile(
   notes,
   `zotero-feishu-note ${pkg.version}\n\n` +
-    "- Add a clickable Feishu task status column next to the Feishu sync status column in the main Zotero item tree (× incomplete / ✓ completed).\n" +
-    "- Clicking × marks the linked Feishu reading task complete via Feishu Task v2 API; clicking ✓ reopens it after confirmation.\n" +
-    "- Support zotero-feishu-mapping/v4 with a strict 1-to-1 task_guid field while preserving v1/v2/v3 compatibility, and add task:task:read / task:task:write OAuth scopes.\n",
+    "- Fix Zotero Settings pane stalling on 'Not connected' / blank version when background annotation sync is running by reading history directly without waiting on the sync queue and rendering history asynchronously.\n" +
+    "- Fix startup 'Data is not ready.' login-manager race by awaiting Services.logins.initializationPromise in startup/OAuth and guarding early synchronous credential lookups.\n",
 );
 console.log(
   JSON.stringify({ repo, tag, pluginId: pkg.config.addonID, channel, digest }),

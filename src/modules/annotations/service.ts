@@ -331,7 +331,6 @@ export class NativeAnnotationService {
     });
   }
   async history(): Promise<AnnotationHistory[]> {
-    await this.tail;
     return (await this.store.load()).history;
   }
   async retryPending(force = false): Promise<void> {

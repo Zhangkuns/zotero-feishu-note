@@ -11,13 +11,30 @@ export class CredentialStore {
     return (ztoolkit.getGlobal("Services") as any).logins;
   }
 
+  async ready(): Promise<void> {
+    const init = this.loginManager?.initializationPromise;
+    if (init && typeof init.then === "function") {
+      try {
+        await init;
+      } catch {
+        // Defer login errors to the actual credential access.
+      }
+    }
+  }
+
   private find(username: string): any | undefined {
-    return this.loginManager
-      .findLogins(ORIGIN, null, REALM)
-      .find((login: any) => login.username === username);
+    try {
+      return this.loginManager
+        .findLogins(ORIGIN, null, REALM)
+        .find((login: any) => login.username === username);
+    } catch (error) {
+      if (isLoginDataNotReady(error)) return undefined;
+      throw error;
+    }
   }
 
   private async set(username: string, password: string): Promise<void> {
+    await this.ready();
     const current = this.find(username);
     if (current) {
       const replacement = this.createLogin(username, password);
@@ -75,6 +92,12 @@ export class CredentialStore {
     const login = this.find(TOKENS_USER);
     if (login) this.loginManager.removeLogin(login);
   }
+}
+
+function isLoginDataNotReady(error: unknown): boolean {
+  const text =
+    error instanceof Error ? `${error.name} ${error.message}` : String(error);
+  return text.includes("Data is not ready");
 }
 
 function isOAuthTokens(value: unknown): value is OAuthTokens {

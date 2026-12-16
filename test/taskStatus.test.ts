@@ -1,6 +1,8 @@
 import { assert } from "chai";
 import { config } from "../package.json";
 import { validateMapping } from "../src/modules/annotations/mapping";
+import { NativeAnnotationService } from "../src/modules/annotations/service";
+import { emptyAnnotationState } from "../src/modules/annotations/store";
 import { FEISHU_SCOPES, TASK_SCOPES } from "../src/modules/feishuDeviceAuth";
 import {
   FeishuTaskClient,
@@ -214,6 +216,65 @@ describe("feishu task status", function () {
     await service.toggleTask(item, SAMPLE_GUID, false, null);
     assert.equal(remoteStatus, "todo");
     assert.equal(service.cellData(item), "todo");
+  });
+
+  it("awaits credentials.ready before reading tokens in OAuthService.getAccessToken", async function () {
+    let loaded = false;
+    let resolveReady!: () => void;
+    const readyPromise = new Promise<void>((resolve) => {
+      resolveReady = () => {
+        loaded = true;
+        resolve();
+      };
+    });
+    const oauth = new OAuthService(
+      undefined,
+      {
+        ready: () => readyPromise,
+        getTokens: () =>
+          loaded
+            ? {
+                accessToken: "fresh-token",
+                refreshToken: "refresh-token",
+                expiresAt: Date.now() + 3_600_000,
+                refreshExpiresAt: Date.now() + 86_400_000,
+                scope: FEISHU_SCOPES.join(" "),
+              }
+            : undefined,
+      } as any,
+      { requestToken: async () => ({}), now: () => Date.now() },
+    );
+
+    const tokenPromise = oauth.getAccessToken();
+    resolveReady();
+    assert.equal(await tokenPromise, "fresh-token");
+  });
+
+  it("reads annotation history without blocking behind an active sync queue", async function () {
+    const sampleHistory = [
+      {
+        time: "2026-12-16T00:00:00.000Z",
+        itemKey: "ABCD1234",
+        title: "Sample",
+        outcome: "unchanged",
+        details: [],
+        errors: [],
+      },
+    ];
+    const service = new NativeAnnotationService(
+      { isAuthorized: () => true, missingAnnotationScopes: () => [] } as any,
+      {} as any,
+      {
+        load: async () => ({
+          ...emptyAnnotationState(),
+          history: sampleHistory,
+        }),
+        save: async () => {},
+      },
+    );
+    (service as any).tail = new Promise<void>(() => {});
+    const history = await service.history();
+    assert.deepEqual(history, sampleHistory);
   });
 
   it("registers the Feishu task status column with Zotero ItemTreeManager", function () {

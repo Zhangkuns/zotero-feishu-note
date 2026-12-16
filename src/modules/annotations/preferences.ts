@@ -210,11 +210,13 @@ export async function registerAnnotationPreferences(
   bind("retry-pending", () => addon.sync.annotations.retryPending(true));
   bind("refresh-history", () => renderHistory(doc));
   updateControls();
-  await renderHistory(doc);
+  void renderHistory(doc);
 }
+let historyRenderEpoch = 0;
 async function renderHistory(doc: Document): Promise<void> {
   const container = doc.getElementById("zotero-feishu-annotation-history");
   if (!container) return;
+  const epoch = ++historyRenderEpoch;
   const create = (tag: string, text?: string) => {
     const e = doc.createElementNS(
       "http://www.w3.org/1999/xhtml",
@@ -225,6 +227,7 @@ async function renderHistory(doc: Document): Promise<void> {
   };
   try {
     const history = await addon.sync.annotations.history();
+    if (epoch !== historyRenderEpoch) return;
     container.replaceChildren();
     if (!history.length) {
       container.append(

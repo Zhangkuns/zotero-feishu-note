@@ -20,10 +20,13 @@ interface StatusElements {
 export async function registerPrefsScripts(window: Window): Promise<void> {
   addon.data.prefs = { window };
   const document = window.document;
-  await registerAnnotationPreferences(window);
-  await registerUpdatePreferences(window);
+  if (typeof addon.sync.oauth.ensureReady === "function") {
+    await addon.sync.oauth.ensureReady();
+  }
   refreshStylesheet(document);
   await initializeTargetHelp(document);
+  await registerUpdatePreferences(window);
+  await registerAnnotationPreferences(window);
   const targetFolder = input(document, "zotero-feishu-target-folder");
   const action = button(document, "zotero-feishu-connection-action");
   const status: StatusElements = {
@@ -34,8 +37,10 @@ export async function registerPrefsScripts(window: Window): Promise<void> {
   let authorizationPending = false;
 
   targetFolder.value = String(getPref("targetFolder") || "");
-  await renderConnectionStatus(document, status);
   await renderAction(document, action, authorizationPending);
+  const connectionStatus = renderConnectionStatus(document, status).then(() =>
+    renderAction(document, action, authorizationPending),
+  );
 
   bind(action, async () => {
     if (authorizationPending) {
@@ -111,6 +116,7 @@ export async function registerPrefsScripts(window: Window): Promise<void> {
     () => addon.sync.oauth.cancelPendingAuthorization(),
     { once: true },
   );
+  await connectionStatus;
 }
 
 function missingConnectionScopes(): string[] {
