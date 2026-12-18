@@ -62,8 +62,8 @@ const notes = resolve(root, ".scaffold/build/release-notes.md");
 await writeFile(
   notes,
   `zotero-feishu-note ${pkg.version}\n\n` +
-    "- Fix Zotero Settings pane stalling on 'Not connected' / blank version when background annotation sync is running by reading history directly without waiting on the sync queue and rendering history asynchronously.\n" +
-    "- Fix startup 'Data is not ready.' login-manager race by awaiting Services.logins.initializationPromise in startup/OAuth and guarding early synchronous credential lookups.\n",
+    "- Render Zotero rich-text annotation tags (<b>, <i>, <sub>, <sup>) and Codex-style Markdown (bold, italic, inline code, fenced code blocks, headings, lists, links) in annotation comments alongside LaTeX math.\n" +
+    "- Preserve previous Settings pane sync-queue and startup login-manager fixes.\n",
 );
 console.log(
   JSON.stringify({ repo, tag, pluginId: pkg.config.addonID, channel, digest }),

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
   hasCommentMath,
+  hasCommentRichText,
   renderLatexToSvg,
   tokenizeCommentMath,
 } from "../src/modules/annotations/commentMath";
@@ -41,5 +42,78 @@ describe("annotation comment LaTeX math rendering", function () {
       { type: "math", tex: "a^2+b^2", display: false },
       { type: "math", tex: "c^2", display: true },
     ]);
+  });
+
+  it("renders Zotero rich-text tags instead of showing raw <b> markup", function () {
+    const segments = tokenizeCommentMath(
+      "公式 <b>深度学习</b>、<i>斜体</i>、H<sub>2</sub>O 和 x<sup>2</sup>",
+    );
+    const styled = segments.filter((s) => s.type === "text" && s.style);
+    assert.ok(
+      styled.some(
+        (s) => s.type === "text" && s.style?.bold && s.value === "深度学习",
+      ),
+    );
+    assert.ok(
+      styled.some(
+        (s) => s.type === "text" && s.style?.italic && s.value === "斜体",
+      ),
+    );
+    assert.ok(
+      styled.some((s) => s.type === "text" && s.style?.sub && s.value === "2"),
+    );
+    assert.ok(
+      styled.some((s) => s.type === "text" && s.style?.sup && s.value === "2"),
+    );
+    const joined = segments
+      .filter((s) => s.type === "text")
+      .map((s) => (s.type === "text" ? s.value : ""))
+      .join("");
+    assert.equal(joined.includes("<b>"), false);
+    assert.equal(joined.includes("</b>"), false);
+  });
+
+  it("renders Codex-style Markdown copied as text", function () {
+    const markdown = [
+      "## 结论",
+      "这是 **加粗** 和 *斜体*，还有 `inline code`。",
+      "- 第一项",
+      "- [x] 已完成",
+      "```bash",
+      "echo $HOME",
+      "```",
+      "公式 $x^2$ 和 $$\\frac{1}{2}$$",
+    ].join("\n");
+    const segments = tokenizeCommentMath(markdown);
+    assert.equal(hasCommentRichText(markdown), true);
+    assert.ok(
+      segments.some(
+        (s) =>
+          s.type === "text" && s.style?.heading === 2 && s.value === "结论",
+      ),
+    );
+    assert.ok(
+      segments.some(
+        (s) => s.type === "text" && s.style?.bold && s.value === "加粗",
+      ),
+    );
+    assert.ok(
+      segments.some(
+        (s) => s.type === "text" && s.style?.italic && s.value === "斜体",
+      ),
+    );
+    assert.ok(
+      segments.some(
+        (s) => s.type === "text" && s.style?.code && s.value === "inline code",
+      ),
+    );
+    const codeBlock = segments.find((s) => s.type === "codeBlock");
+    assert.ok(codeBlock && codeBlock.type === "codeBlock");
+    assert.equal(codeBlock.value, "echo $HOME");
+    assert.equal(codeBlock.language, "bash");
+    // $HOME inside fenced code must not become a math error/segment.
+    const math = segments.filter((s) => s.type === "math");
+    assert.equal(math.length, 2);
+    assert.equal(hasCommentMath("```bash\necho $HOME\n```"), false);
   });
 });

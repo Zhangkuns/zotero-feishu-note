@@ -6,7 +6,7 @@ import {
   type AnnotationImageRef,
 } from "./images";
 import {
-  hasCommentMath,
+  hasCommentRichText,
   renderLatexToSvg,
   tokenizeCommentMath,
 } from "./commentMath";
@@ -53,6 +53,32 @@ const STYLES = `
 .${MATH_CLASS} .zfn-math-block svg {
   max-width: 100%;
   height: auto;
+}
+.${MATH_CLASS} code.zfn-comment-inline-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: rgba(128, 128, 128, 0.18);
+}
+.${MATH_CLASS} pre.zfn-comment-code-block {
+  margin: 6px 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: rgba(128, 128, 128, 0.14);
+  overflow-x: auto;
+  white-space: pre;
+  font-size: 0.9em;
+  line-height: 1.45;
+}
+.${MATH_CLASS} pre.zfn-comment-code-block code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: pre;
+}
+.${MATH_CLASS} a {
+  color: #1677ff;
+  text-decoration: underline;
+  cursor: pointer;
 }
 .${CONTAINER_CLASS} {
   display: flex;
@@ -373,7 +399,7 @@ export class AnnotationImageReader {
     const comment = (annotation.annotationComment || "").trim();
     const existing = commentEl.querySelector(`:scope > .${MATH_CLASS}`);
 
-    if (!comment || !hasCommentMath(comment)) {
+    if (!comment || !hasCommentRichText(comment)) {
       commentEl.classList.remove(MATH_ACTIVE_CLASS);
       existing?.remove();
       return;
@@ -412,24 +438,76 @@ export class AnnotationImageReader {
       const fragment = binding.doc.createDocumentFragment();
       const segments = tokenizeCommentMath(comment);
       for (const seg of segments) {
-        if (seg.type === "text") {
+        if (seg.type === "codeBlock") {
+          const pre = binding.doc.createElement("pre");
+          pre.className = "zfn-comment-code-block";
+          const code = binding.doc.createElement("code");
+          code.textContent = seg.value;
+          pre.appendChild(code);
+          fragment.appendChild(pre);
+          continue;
+        }
+        if (seg.type === "math") {
+          const svgMarkup = renderLatexToSvg(seg.tex, seg.display);
+          const svgEl = svgMarkup
+            ? parseSvgNode(binding.doc, svgMarkup)
+            : undefined;
+          if (!svgEl) {
+            const raw = seg.display ? `$$${seg.tex}$$` : `$${seg.tex}$`;
+            fragment.appendChild(binding.doc.createTextNode(raw));
+            continue;
+          }
+          const span = binding.doc.createElement(seg.display ? "div" : "span");
+          span.className = seg.display ? "zfn-math-block" : "zfn-math-inline";
+          span.setAttribute("data-tex", seg.tex);
+          span.appendChild(svgEl);
+          fragment.appendChild(span);
+          continue;
+        }
+        const style = seg.style;
+        if (!style) {
           fragment.appendChild(binding.doc.createTextNode(seg.value));
           continue;
         }
-        const svgMarkup = renderLatexToSvg(seg.tex, seg.display);
-        const svgEl = svgMarkup
-          ? parseSvgNode(binding.doc, svgMarkup)
-          : undefined;
-        if (!svgEl) {
-          const raw = seg.display ? `$$${seg.tex}$$` : `$${seg.tex}$`;
-          fragment.appendChild(binding.doc.createTextNode(raw));
-          continue;
+        const element = binding.doc.createElement(
+          style.code ? "code" : style.link ? "a" : "span",
+        );
+        if (style.code) {
+          element.className = "zfn-comment-inline-code";
         }
-        const span = binding.doc.createElement(seg.display ? "div" : "span");
-        span.className = seg.display ? "zfn-math-block" : "zfn-math-inline";
-        span.setAttribute("data-tex", seg.tex);
-        span.appendChild(svgEl);
-        fragment.appendChild(span);
+        if (style.link) {
+          element.setAttribute("href", style.link);
+          element.addEventListener("click", (event: MouseEvent) => {
+            event.preventDefault();
+            event.stopPropagation();
+            try {
+              (Zotero as any).launchURL?.(style.link);
+            } catch {
+              // Ignore launch failures.
+            }
+          });
+        }
+        element.textContent = seg.value;
+        const el = element as HTMLElement;
+        if (style.bold || style.heading) {
+          el.style.fontWeight = "700";
+        }
+        if (style.italic) {
+          el.style.fontStyle = "italic";
+        }
+        if (style.sub) {
+          el.style.verticalAlign = "sub";
+          el.style.fontSize = "0.82em";
+        }
+        if (style.sup) {
+          el.style.verticalAlign = "super";
+          el.style.fontSize = "0.82em";
+        }
+        if (style.heading) {
+          const sizes = [1.35, 1.25, 1.16, 1.08, 1.02, 1];
+          el.style.fontSize = `${sizes[Math.min(style.heading, 6) - 1]}em`;
+        }
+        fragment.appendChild(element);
       }
       container.replaceChildren(fragment);
     }
