@@ -62,8 +62,9 @@ const notes = resolve(root, ".scaffold/build/release-notes.md");
 await writeFile(
   notes,
   `zotero-feishu-note ${pkg.version}\n\n` +
-    "- Render Zotero rich-text annotation tags (<b>, <i>, <sub>, <sup>) and Codex-style Markdown (bold, italic, inline code, fenced code blocks, headings, lists, links) in annotation comments alongside LaTeX math.\n" +
-    "- Preserve previous Settings pane sync-queue and startup login-manager fixes.\n",
+    "- Render full GFM Markdown (tables with horizontal scrolling and alignment, headings, nested & task lists, blockquotes, horizontal rules, strikethrough, inline & fenced code, safe links, and Zotero native HTML tags) in Zotero annotation comments alongside MathJax LaTeX math.\n" +
+    "- Extract LaTeX math before Markdown lexing so underscores, pipes (e.g. $|x|$ inside table cells), and multiline equations render cleanly without conflicting with Markdown syntax.\n" +
+    "- Keep raw Markdown comment text untouched in Zotero storage and click-to-edit workflow intact.\n",
 );
 console.log(
   JSON.stringify({ repo, tag, pluginId: pkg.config.addonID, channel, digest }),
@@ -96,7 +97,7 @@ run([
   tag,
   "--repo",
   repo,
-  "--prerelease",
+  ...(pkg.version.includes("-") ? ["--prerelease"] : []),
   "--target",
   commit,
   "--title",

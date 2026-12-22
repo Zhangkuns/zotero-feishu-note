@@ -7,8 +7,7 @@ import {
 } from "./images";
 import {
   hasCommentRichText,
-  renderLatexToSvg,
-  tokenizeCommentMath,
+  renderCommentMarkdownToFragment,
 } from "./commentMath";
 
 const STYLE_ID = "zfn-annotation-images-style";
@@ -25,12 +24,119 @@ const STYLES = `
   display: none;
 }
 .${MATH_CLASS} {
-  white-space: pre-wrap;
+  white-space: normal;
   word-break: break-word;
+  overflow-wrap: break-word;
   line-height: 1.55;
   cursor: text;
   user-select: text;
   padding: 2px 0;
+}
+.${MATH_CLASS} > :first-child {
+  margin-top: 0;
+}
+.${MATH_CLASS} > :last-child {
+  margin-bottom: 0;
+}
+.${MATH_CLASS} p {
+  margin: 4px 0;
+}
+.${MATH_CLASS} h1,
+.${MATH_CLASS} h2,
+.${MATH_CLASS} h3,
+.${MATH_CLASS} h4,
+.${MATH_CLASS} h5,
+.${MATH_CLASS} h6 {
+  margin: 6px 0 3px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+.${MATH_CLASS} h1 { font-size: 1.28em; }
+.${MATH_CLASS} h2 { font-size: 1.18em; }
+.${MATH_CLASS} h3 { font-size: 1.1em; }
+.${MATH_CLASS} h4 { font-size: 1.04em; }
+.${MATH_CLASS} h5 { font-size: 1em; }
+.${MATH_CLASS} h6 { font-size: 0.95em; opacity: 0.9; }
+.${MATH_CLASS} ul,
+.${MATH_CLASS} ol {
+  margin: 4px 0;
+  padding-left: 1.35em;
+}
+.${MATH_CLASS} li {
+  margin: 2px 0;
+}
+.${MATH_CLASS} li > p {
+  margin: 2px 0;
+}
+.${MATH_CLASS} li.zfn-md-task-item {
+  list-style: none;
+  margin-left: -1.1em;
+}
+.${MATH_CLASS} .zfn-md-checkbox {
+  display: inline-block;
+  margin-right: 4px;
+}
+.${MATH_CLASS} blockquote {
+  margin: 5px 0;
+  padding: 2px 0 2px 9px;
+  border-left: 3px solid rgba(128, 128, 128, 0.45);
+  opacity: 0.9;
+}
+.${MATH_CLASS} blockquote > :first-child {
+  margin-top: 0;
+}
+.${MATH_CLASS} blockquote > :last-child {
+  margin-bottom: 0;
+}
+.${MATH_CLASS} hr {
+  border: none;
+  border-top: 1px solid rgba(128, 128, 128, 0.35);
+  margin: 7px 0;
+}
+.${MATH_CLASS} del,
+.${MATH_CLASS} s {
+  text-decoration: line-through;
+  opacity: 0.78;
+}
+.${MATH_CLASS} mark {
+  background: rgba(255, 213, 79, 0.38);
+  padding: 0 2px;
+  border-radius: 2px;
+}
+.${MATH_CLASS} sub,
+.${MATH_CLASS} sup {
+  font-size: 0.8em;
+  line-height: 0;
+}
+.${MATH_CLASS} .zfn-md-table-wrap {
+  margin: 6px 0;
+  max-width: 100%;
+  overflow-x: auto;
+  border-radius: 4px;
+}
+.${MATH_CLASS} table.zfn-md-table {
+  border-collapse: collapse;
+  width: max-content;
+  min-width: 100%;
+  font-size: 0.92em;
+  line-height: 1.45;
+}
+.${MATH_CLASS} table.zfn-md-table th,
+.${MATH_CLASS} table.zfn-md-table td {
+  border: 1px solid rgba(128, 128, 128, 0.32);
+  padding: 4px 7px;
+  text-align: left;
+  vertical-align: top;
+  max-width: 240px;
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+.${MATH_CLASS} table.zfn-md-table th {
+  font-weight: 600;
+  background: rgba(128, 128, 128, 0.14);
+}
+.${MATH_CLASS} table.zfn-md-table tbody tr:nth-child(even) {
+  background: rgba(128, 128, 128, 0.05);
 }
 .${MATH_CLASS} .zfn-math-inline {
   display: inline-block;
@@ -435,80 +541,16 @@ export class AnnotationImageReader {
 
     if (container.getAttribute("data-zfn-math-src") !== comment) {
       container.setAttribute("data-zfn-math-src", comment);
-      const fragment = binding.doc.createDocumentFragment();
-      const segments = tokenizeCommentMath(comment);
-      for (const seg of segments) {
-        if (seg.type === "codeBlock") {
-          const pre = binding.doc.createElement("pre");
-          pre.className = "zfn-comment-code-block";
-          const code = binding.doc.createElement("code");
-          code.textContent = seg.value;
-          pre.appendChild(code);
-          fragment.appendChild(pre);
-          continue;
-        }
-        if (seg.type === "math") {
-          const svgMarkup = renderLatexToSvg(seg.tex, seg.display);
-          const svgEl = svgMarkup
-            ? parseSvgNode(binding.doc, svgMarkup)
-            : undefined;
-          if (!svgEl) {
-            const raw = seg.display ? `$$${seg.tex}$$` : `$${seg.tex}$`;
-            fragment.appendChild(binding.doc.createTextNode(raw));
-            continue;
+      const fragment = renderCommentMarkdownToFragment(binding.doc, comment, {
+        parseSvg: (svgMarkup) => parseSvgNode(binding.doc, svgMarkup),
+        openLink: (url) => {
+          try {
+            (Zotero as any).launchURL?.(url);
+          } catch {
+            // Ignore launch failures.
           }
-          const span = binding.doc.createElement(seg.display ? "div" : "span");
-          span.className = seg.display ? "zfn-math-block" : "zfn-math-inline";
-          span.setAttribute("data-tex", seg.tex);
-          span.appendChild(svgEl);
-          fragment.appendChild(span);
-          continue;
-        }
-        const style = seg.style;
-        if (!style) {
-          fragment.appendChild(binding.doc.createTextNode(seg.value));
-          continue;
-        }
-        const element = binding.doc.createElement(
-          style.code ? "code" : style.link ? "a" : "span",
-        );
-        if (style.code) {
-          element.className = "zfn-comment-inline-code";
-        }
-        if (style.link) {
-          element.setAttribute("href", style.link);
-          element.addEventListener("click", (event: MouseEvent) => {
-            event.preventDefault();
-            event.stopPropagation();
-            try {
-              (Zotero as any).launchURL?.(style.link);
-            } catch {
-              // Ignore launch failures.
-            }
-          });
-        }
-        element.textContent = seg.value;
-        const el = element as HTMLElement;
-        if (style.bold || style.heading) {
-          el.style.fontWeight = "700";
-        }
-        if (style.italic) {
-          el.style.fontStyle = "italic";
-        }
-        if (style.sub) {
-          el.style.verticalAlign = "sub";
-          el.style.fontSize = "0.82em";
-        }
-        if (style.sup) {
-          el.style.verticalAlign = "super";
-          el.style.fontSize = "0.82em";
-        }
-        if (style.heading) {
-          const sizes = [1.35, 1.25, 1.16, 1.08, 1.02, 1];
-          el.style.fontSize = `${sizes[Math.min(style.heading, 6) - 1]}em`;
-        }
-        fragment.appendChild(element);
-      }
+        },
+      });
       container.replaceChildren(fragment);
     }
 
