@@ -23,6 +23,12 @@ const STYLES = `
 .comment:not(.${MATH_ACTIVE_CLASS}) > .${MATH_CLASS} {
   display: none;
 }
+/* The rendered preview sits outside Zotero's scrollable .content editor. */
+.annotation-popup .comment.${MATH_ACTIVE_CLASS} {
+  max-height: min(50vh, 320px);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
 .${MATH_CLASS} {
   white-space: normal;
   word-break: break-word;

@@ -1,7 +1,7 @@
 {
   "name": "zotero-feishu-note",
   "type": "module",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "description": "Sync annotations between Zotero reading attachments and mapped Feishu documents",
   "config": {
     "addonName": "zotero-feishu-note",
