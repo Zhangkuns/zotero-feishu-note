@@ -92,6 +92,11 @@ existing highlight unless its text, comment, or location was edited locally.
 The import requires an actual text selection that matches exactly once after
 normalizing whitespace. Preview shows which annotations would be written.
 
+In the Zotero reader, fenced `mermaid` blocks in annotation comments preview
+as diagrams offline. Click the comment to edit the original Markdown. If a
+block cannot render, the preview keeps the source visible. This does not
+change regular Zotero child notes or how comments are synced to Feishu.
+
 ## Limitations
 
 - Only My Library and mainland Feishu are currently supported.

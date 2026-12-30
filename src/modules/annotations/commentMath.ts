@@ -40,6 +40,7 @@ export interface ParsedCommentMarkdown {
 export interface RenderCommentMarkdownOptions {
   parseSvg?: (svgMarkup: string) => Element | undefined;
   openLink?: (url: string) => void;
+  renderMermaid?: (source: string, fallback: HTMLElement) => HTMLElement;
 }
 
 const MATH_PLACEHOLDER_START = "\uE000ZFNMATH";
@@ -1001,9 +1002,18 @@ function renderBlockTokens(
         if (codeToken.lang?.trim()) {
           code.setAttribute("data-lang", codeToken.lang.trim());
         }
-        code.textContent = restoreRawMath(codeToken.text, math);
+        const source = restoreRawMath(codeToken.text, math);
+        code.textContent = source;
         pre.appendChild(code);
-        parent.appendChild(pre);
+        const language = codeToken.lang
+          ?.trim()
+          .split(/\s+/, 1)[0]
+          .toLowerCase();
+        parent.appendChild(
+          language === "mermaid" && options.renderMermaid
+            ? options.renderMermaid(source, pre)
+            : pre,
+        );
         break;
       }
       case "blockquote": {

@@ -38,6 +38,14 @@ export default defineConfig({
         target: "firefox115",
         outfile: `.scaffold/build/addon/content/scripts/${pkg.config.addonRef}.js`,
       },
+      {
+        entryPoints: ["src/modules/annotations/mermaidFrame.ts"],
+        bundle: true,
+        minify: true,
+        format: "iife",
+        target: "firefox115",
+        outfile: ".scaffold/build/addon/content/scripts/mermaid-frame.js",
+      },
     ],
   },
 

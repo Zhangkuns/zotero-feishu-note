@@ -9,12 +9,23 @@ import {
   hasCommentRichText,
   renderCommentMarkdownToFragment,
 } from "./commentMath";
+import { renderMermaidPreview } from "./mermaidPreview";
 
 const STYLE_ID = "zfn-annotation-images-style";
 const CONTAINER_CLASS = "zfn-comment-images";
 const MATH_CLASS = "zfn-comment-math";
 const MATH_ACTIVE_CLASS = "zfn-math-rendered";
 const LIGHTBOX_CLASS = "zfn-comment-lightbox";
+const SIDEBAR_CARD_SELECTOR =
+  ".annotation[data-sidebar-annotation-id], .annotation[data-annotation-id]";
+
+function sidebarAnnotationKey(card: Element | null | undefined): string | null {
+  return (
+    card?.getAttribute("data-sidebar-annotation-id") ||
+    card?.getAttribute("data-annotation-id") ||
+    null
+  );
+}
 
 const STYLES = `
 .comment.${MATH_ACTIVE_CLASS} > :not(.${MATH_CLASS}):not(.${CONTAINER_CLASS}) {
@@ -113,6 +124,14 @@ const STYLES = `
 .${MATH_CLASS} sup {
   font-size: 0.8em;
   line-height: 0;
+}
+.${MATH_CLASS} .zfn-mermaid-preview img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 6px auto;
+  background: white;
+  border-radius: 4px;
 }
 .${MATH_CLASS} .zfn-md-table-wrap {
   margin: 6px 0;
@@ -549,6 +568,7 @@ export class AnnotationImageReader {
       container.setAttribute("data-zfn-math-src", comment);
       const fragment = renderCommentMarkdownToFragment(binding.doc, comment, {
         parseSvg: (svgMarkup) => parseSvgNode(binding.doc, svgMarkup),
+        renderMermaid: renderMermaidPreview,
         openLink: (url) => {
           try {
             (Zotero as any).launchURL?.(url);
@@ -567,8 +587,9 @@ export class AnnotationImageReader {
     binding: ReaderBinding,
     target: Element | null,
   ): string | undefined {
-    const sidebarCard = target?.closest("[data-annotation-id]");
-    const sidebarId = sidebarCard?.getAttribute("data-annotation-id");
+    const sidebarId = sidebarAnnotationKey(
+      target?.closest(SIDEBAR_CARD_SELECTOR),
+    );
     if (sidebarId) return sidebarId;
 
     if (target?.closest(".annotation-popup")) {
@@ -664,11 +685,9 @@ export class AnnotationImageReader {
     const { doc } = binding;
 
     // 1. Sidebar annotation cards
-    const sidebarCards = doc.querySelectorAll(
-      ".annotation[data-annotation-id]",
-    );
+    const sidebarCards = doc.querySelectorAll(SIDEBAR_CARD_SELECTOR);
     for (const card of sidebarCards) {
-      const key = card.getAttribute("data-annotation-id");
+      const key = sidebarAnnotationKey(card);
       if (!key) continue;
       const mountHost = card.querySelector(".comment") || card;
       await this.syncContainer(binding, libraryID, key, mountHost, card);
